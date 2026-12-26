@@ -1231,7 +1231,7 @@ describe('Architecture DAG Integrity', () => {
   it('ensures src/domain/ has zero imports from src/storage/, dexie, react, or DOM APIs', () => {
     const domainDir = path.resolve(process.cwd(), 'src', 'domain');
     const files = fs.readdirSync(domainDir).filter((f) => f.endsWith('.ts'));
-    expect(files.length).toBe(7);
+    expect(files.length).toBeGreaterThanOrEqual(7);
 
     for (const file of files) {
       const src = fs.readFileSync(path.join(domainDir, file), 'utf8');

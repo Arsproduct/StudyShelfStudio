@@ -15,7 +15,6 @@ import {
   FileJson2,
   Monitor,
   Moon,
-  Play,
   RotateCcw,
   Settings,
   Sun,
@@ -44,6 +43,9 @@ import { SyncStatusBadge } from './ui/components/SyncStatusBadge';
 import { HomeScreen } from './ui/screens/HomeScreen';
 import { LibraryScreen } from './ui/screens/LibraryScreen';
 import { BookDetailScreen } from './ui/screens/BookDetailScreen';
+import { LectureScreen } from './ui/screens/LectureScreen';
+import { QuizScreen } from './ui/screens/QuizScreen';
+import { ResultScreen } from './ui/screens/ResultScreen';
 
 function applyThemeToDocument(theme: AppSettings['theme']): () => void {
   if (typeof document === 'undefined' || typeof window === 'undefined') {
@@ -213,32 +215,6 @@ function ConnectedRouteShell({ route }: { route: AppRoute }) {
   const selectTab = useAppStore((s) => s.selectTab);
 
   const routeInfo = useLiveQuery(async () => {
-    if (route.name === 'lecture') {
-      const unit = await db.units.get(route.unitId);
-      return {
-        title: unit?.data.unit.title ?? 'アクティブ講義',
-        subtitle: unit
-          ? `講義カード ${unit.data.lecture_cards.length}枚 · Unit ${unit.data.unit.unit_number}`
-          : '講義データを読み込み中',
-        badge: 'アクティブ講義モード',
-        icon: BookOpen,
-      };
-    }
-    if (route.name === 'quiz') {
-      const unit = route.unitId ? await db.units.get(route.unitId) : undefined;
-      const book = route.bookId ? await db.books.get(route.bookId) : undefined;
-      return {
-        title: route.title ?? unit?.data.unit.title ?? book?.title ?? '演習セッション',
-        subtitle:
-          route.mode === 'assessment'
-            ? `IRT-CAT 実力判定テスト（目標 ${route.targetCount ?? 10}問）`
-            : route.mode === 'review'
-              ? `FSRS v5 スマート復習（対象 ${route.questionIds?.length ?? route.targetCount ?? 10}問）`
-              : `単元演習 · ${unit?.data.questions.length ?? 0}問`,
-        badge: '演習エンジン',
-        icon: Play,
-      };
-    }
     if (route.name === 'review') {
       const [cards, settingsRec] = await Promise.all([
         db.reviewCards.toArray(),
@@ -408,6 +384,28 @@ export function App() {
         return <LibraryScreen />;
       case 'book_detail':
         return <BookDetailScreen bookId={route.bookId} />;
+      case 'lecture':
+        return (
+          <LectureScreen
+            bookId={route.bookId}
+            unitId={route.unitId}
+            initialCardIndex={route.initialCardIndex}
+          />
+        );
+      case 'quiz':
+        return (
+          <QuizScreen
+            mode={route.mode}
+            bookId={route.bookId}
+            unitId={route.unitId}
+            questionIds={route.questionIds}
+            targetCount={route.targetCount}
+            conceptTag={route.conceptTag}
+            title={route.title}
+          />
+        );
+      case 'result':
+        return <ResultScreen summary={route.summary} />;
       case 'studio':
         return <StudioHubView />;
       default:
@@ -427,7 +425,9 @@ export function App() {
                 ? `book-${route.bookId}`
                 : route.name === 'lecture'
                   ? `lecture-${route.unitId}`
-                  : route.name
+                  : route.name === 'quiz'
+                    ? `quiz-${route.mode}-${route.unitId ?? route.bookId ?? 'all'}-${route.questionIds?.join(',') ?? route.targetCount ?? 0}`
+                    : route.name
             }
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}

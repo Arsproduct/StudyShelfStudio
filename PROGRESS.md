@@ -30,7 +30,7 @@
 ### 第4部：商用級 Mobile-First UI/UX（`src/ui/`）
 - [x] **Phase 7**: `src/index.css` デザインシステム, `platform/` (Sound/Haptics/TTS), `useAppStore.ts`（揮発UI状態専用）, `ui/components/` (3段階`MathText`・統一`StimulusRenderer`＋ライトボックス・`TierBadge`・`StreakRing`・`SyncStatusBadge`・`BottomNav`)
 - [x] **Phase 8**: `HomeScreen.tsx`, `LibraryScreen.tsx`, `BookDetailScreen.tsx`（4構造ロードマップ・透明3指標昇格チェック・IRT-CATパネル）＆ `App.tsx` シェル統合
-- [ ] **Phase 9**: `LectureScreen.tsx`（伏せ字・ミニ確認・TTS・スワイプ）, `QuizScreen.tsx`（全7形式＋シームレス解説シート＋片手FSRS評価）, `ResultScreen.tsx`
+- [x] **Phase 9**: `LectureScreen.tsx`（伏せ字・ミニ確認・TTS・スワイプ）, `QuizScreen.tsx`（全7形式＋シームレス解説シート＋片手FSRS評価）, `ResultScreen.tsx`（祝福演出・XP/ストリーク/スコア推移・弱点再挑戦）＋ `src/domain/quizEvaluation.ts` ＆ `App.tsx` 完全配線
 - [ ] **Phase 10**: `ReviewHubScreen.tsx`（リハビリ優先＆セッション上限）, `AnalyticsScreen.tsx`
 - [ ] **Phase 11**: `MaterialWorkflowScreen.tsx`, `ImportConfirmModal.tsx`（パッチ自動差し替え含む）, `QuestionEditorModal.tsx`, `SettingsScreen.tsx`（GitHub分割同期＆暗号引き継ぎ）
 
@@ -63,6 +63,11 @@
 - `npm run typecheck` (`tsc --noEmit`): **合格（0エラー・0警告）**
 - `npm run test` (`vitest run`): **45/45 全合格（0エラー・0警告 / 2.13s）**（既存39テスト＋新規 `tests/ui_platform.test.ts` 6テスト：`MathText` 3段階パイプラインのKaTeX＆不等号＆XSS検証、`sound.ts`/`haptics.ts`/`tts.ts` 非対応環境安全動作、`useAppStore` ルート/履歴/トースト状態遷移）
 - `npm run build` (`tsc --noEmit && vite build`): **合格（0エラー・0警告 / 3.33s / PWA precache 69 entries・2037.71 KiB・KaTeX `.woff2` 同梱）**
+
+### Phase 9 ビルド＆単体検証実測ログ
+- `npm run typecheck` (`tsc --noEmit`): **合格（0エラー・0警告）**
+- `npm run test` (`vitest run`): **56/56 全合格（0エラー・0警告 / 2.18s）**（既存45テスト＋新規 `tests/quiz_evaluation.test.ts` 11テスト：全7形式 `single_choice / multi_select / true_false / cloze_choice / ordering / matching / short_recall` の正答・誤答・エッジケース、`parseClozeTemplate`、`deterministicShuffle`、`injectClozeTermsIntoHtml`、および `src/domain/` 純粋性・DAG整合検証）
+- `npm run build` (`tsc --noEmit && vite build`): **合格（0エラー・0警告 / 3.50s / PWA precache 69 entries・2168.89 KiB・KaTeX `.woff2` 同梱）**
 
 ### 品質ゲート3（Phase 12：層3・層4 Visual QA）
 - 層3 レイアウト機械監査（`390x844` / `412x915` / `1280x800`・横はみ出し0・重なり0・44px準拠・エラー0）: 未実施
@@ -110,5 +115,5 @@
 ---
 
 ## 中断メモ / 次セッション開始点
-- **現在の状態**: **Phase 0〜8 完了（`src/domain/`＋`src/storage/`＋`src/workflow/`＋`src/platform/`＋`src/store/useAppStore.ts`＋`src/ui/components/`＋`HomeScreen` / `LibraryScreen` / `BookDetailScreen`＋`App.tsx` シェル統合完了、テスト45/45全合格・型チェック＆PWAビルド0エラー・コミット済み）**。
-- **次にやること**: **Phase 9（`LectureScreen.tsx` [伏せ字マスク・ミニ確認・TTS連続読み上げ・スワイプ]、`QuizScreen.tsx` [全7形式演習＋シームレス解説ボトムシート＋片手FSRS評価]、`ResultScreen.tsx` [祝福演出・XP/ストリーク/スコア推移・弱点一覧]）** の実装を開始する。
+- **現在の状態**: **Phase 0〜9 完了（`src/domain/` [全7形式評価ロジック含む]＋`src/storage/`＋`src/workflow/`＋`src/platform/`＋`src/store/useAppStore.ts`＋`src/ui/components/`＋`HomeScreen` / `LibraryScreen` / `BookDetailScreen` / `LectureScreen` / `QuizScreen` / `ResultScreen`＋`App.tsx` 完全配線完了、テスト56/56全合格・型チェック＆PWAビルド0エラー・コミット済み）**。
+- **次にやること**: **Phase 10（`ReviewHubScreen.tsx` [FSRS統合スマート復習ハブ・リハビリ優先切替・セッション上限・クイックフィルタ・予測記憶率表示・手動リセット/マスター除外]、`AnalyticsScreen.tsx` [GitHub草スタイル学習カレンダーヒートマップ・概念タグ別＆書籍別弱点チャート→弱点集中演習導線] ＆ `App.tsx` 配線）** の実装を開始する。

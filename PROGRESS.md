@@ -25,7 +25,7 @@
 - [x] **Phase 5**: `syncEngine.ts` (和集合＆FSRS最新優先＆Tombstone競合安全マージ・自動同期スケジューラ), `syncCrypto.ts` (PBKDF2+AES-GCM設定引き継ぎ), `providers/githubRepoSync.ts`（UTF-8 Base64・404/409自動リトライ・Antigravity `git push` 配信対応）, `providers/githubGistSync.ts`（Secret Gist同期・409自動リトライ）, `tests/storage_sync.test.ts` **全合格**
 
 ### 第3部：API不要・高品質チャット＆Antigravity教材ワークフロー（`src/workflow/`）
-- [ ] **Phase 6**: `jsonCleaner.ts`, `repairPrompt.ts`（修正パッチJSON自動差し替え含む）, `unitMerger.ts`, `skillBuilder.ts`（標準1発／分割濃密モード）, `scripts/validate_unit.mjs`, `tests/workflow_linter.test.ts` **★品質ゲート2（層2実証）**
+- [x] **Phase 6**: `jsonCleaner.ts`, `repairPrompt.ts`（修正パッチJSON自動差し替え含む）, `unitMerger.ts`, `skillBuilder.ts`（標準1発／分割濃密モード）, `scripts/validate_unit.mjs`, `tests/workflow_linter.test.ts` **★品質ゲート2（層2実証）合格**
 
 ### 第4部：商用級 Mobile-First UI/UX（`src/ui/`）
 - [ ] **Phase 7**: `platform/` (Sound/Haptics/TTS), `useAppStore.ts`（揮発UI状態専用）, `ui/components/` (3段階`MathText`・統一`StimulusRenderer`・`TierBadge`・`StreakRing`・`BottomNav`)
@@ -54,9 +54,10 @@
 - Playwright: CLI `1.66.1`・Chromium (`chromium-1260` + `chromium_headless_shell-1260`) 導入済み（`PW_USE_CHROME=1` で `channel: 'chrome'` フォールバック対応）
 
 ### 品質ゲート2（Phase 5〜6：ストレージ同期＆層2 教材ワークフロー）
-- `tests/storage_sync.test.ts`（`fake-indexeddb`実Dexieトランザクション・SHA-256バックアップ＆v2.0.0実測データ無損失取込・3世代スナップショット復旧・GitHub分割同期/Gist同期＆409リトライ＆UTF-8 Base64＆秘密鍵非含有・PBKDF2+AES-GCM引き継ぎ・`sampleBook.ts` リンター100点・DAG純粋性検査）: **10/10 全合格（全スイート 23/23 合格・0警告・0エラー）**
-- `npm run build` (`tsc --noEmit && vite build`): **合格（0警告・0エラー / PWA precache 67 entries・1430.51 KiB）**
-- `tests/workflow_linter.test.ts`（クレンジング・自動修復・ピンポイント修正プロンプト＆パッチ自動差し替え・分割結合・CLI検品）: 未実施
+- `tests/storage_sync.test.ts`（`fake-indexeddb`実Dexieトランザクション・SHA-256バックアップ＆v2.0.0実測データ無損失取込・3世代スナップショット復旧・GitHub分割同期/Gist同期＆409リトライ＆UTF-8 Base64＆秘密鍵非含有・PBKDF2+AES-GCM引き継ぎ・`sampleBook.ts` リンター100点・DAG純粋性検査）: **10/10 全合格**
+- `tests/workflow_linter.test.ts`（層2：AI出力クレンジング＆LaTeX未エスケープ修復・1タップ自動修復→残存NGピンポイント修正プロンプト→配列/`{questions}`パッチ自動差し替え再リンター0件合格＆非破壊エラー・3分割濃密結合＆ID重複検知/解決＆再集計・標準1発/分割濃密スキルビルダー＆`schema_v3.json`・`node scripts/validate_unit.mjs` 子プロセス実測 `[PASS]`終了0 / 悪問非ゼロ / `--fix`自動修復保存 / v2.0.0自動移行検品・DAG純粋性検査）: **16/16 全合格（全スイート 39/39 合格・0警告・0エラー / 2.47s）**
+- `npm run typecheck` (`tsc --noEmit`): **合格（0警告・0エラー）**
+- `npm run build` (`tsc --noEmit && vite build`): **合格（0警告・0エラー / 2.78s / PWA precache 67 entries・1430.55 KiB）**
 
 ### 品質ゲート3（Phase 12：層3・層4 Visual QA）
 - 層3 レイアウト機械監査（`390x844` / `412x915` / `1280x800`・横はみ出し0・重なり0・44px準拠・エラー0）: 未実施
@@ -104,5 +105,5 @@
 ---
 
 ## 中断メモ / 次セッション開始点
-- **現在の状態**: **Phase 0〜5 完了（`src/domain/`＋`src/storage/` 全モジュール＋`tests/domain.test.ts` 13/13＋`tests/storage_sync.test.ts` 10/10＝計23/23全合格・ビルド0エラー・コミット済み）**。
-- **次にやること**: **Phase 6（`src/workflow/jsonCleaner.ts`, `repairPrompt.ts`, `unitMerger.ts`, `skillBuilder.ts`, `scripts/validate_unit.mjs`, `tests/workflow_linter.test.ts` ★品質ゲート2）** から実装を開始する。
+- **現在の状態**: **Phase 0〜6 完了（`src/domain/`＋`src/storage/`＋`src/workflow/`＋`scripts/validate_unit.mjs` 実装済み、品質ゲート1＆2突破：`tests/domain.test.ts` 13/13＋`tests/storage_sync.test.ts` 10/10＋`tests/workflow_linter.test.ts` 16/16＝計39/39全合格・型チェック/ビルド0エラー・コミット済み）**。
+- **次にやること**: **Phase 7（`src/platform/` Sound/Haptics/TTS、`src/store/useAppStore.ts`、`src/ui/components/` 3段階`MathText`・統一`StimulusRenderer`・`TierBadge`・`StreakRing`・`BottomNav`）** から実装を開始する。

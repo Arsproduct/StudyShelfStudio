@@ -15,10 +15,10 @@
 - [x] **Pre-Flight 1B（希望反映＆計画確定 v2.0）**: ユーザー回答・監査改善点・凍結契約を3文書へ反映、`.gitignore` 作成、初回 `git commit`
 
 ### 第1部：ドメイン科学エンジン ＆ 無損失移行（`src/domain/`）
-- [ ] **Phase 0**: プロジェクト雛形構築（Vite 安定版 + React 19 + TS + Tailwind v4 + `motion` + KaTeX + Dexie + Zod + PWA + Vitest + Playwright）
-- [ ] **Phase 1**: `schema.ts`, `sanitize.ts`（純粋TS＋数式保護）, `questionLinter.ts`（自動修復含む）, `v2Migration.ts`
-- [ ] **Phase 2**: `fsrs.ts` (FSRS v5＋リハビリ優先), `ranking.ts` (`Unranked`〜`Grandmaster` ＆ 通常不減1000点スコア), `gamification.ts` (デイリーリング・ストリーク＆フリーズ)
-- [ ] **Phase 3**: `tests/domain.test.ts` **★品質ゲート1（層1：数理・移行・XSS・リンター実証）**
+- [x] **Phase 0**: プロジェクト雛形構築（Vite 6.4.6 + React 19 + TS strict + Tailwind v4 `@custom-variant dark` + `motion` + KaTeX ローカル `.woff2` + Dexie + Zod + `vite-plugin-pwa` + Vitest + Playwright Chromium 導入済み・初回ビルド＆型チェック0警告合格）
+- [x] **Phase 1**: `schema.ts`, `sanitize.ts`（純粋TS＋数式保護）, `questionLinter.ts`（自動修復含む）, `v2Migration.ts`
+- [x] **Phase 2**: `fsrs.ts` (FSRS v5 19パラメータ＋リハビリ優先キュー), `ranking.ts` (`Unranked`〜`Grandmaster` 8ステージ・通常不減1000点スコア・3指標昇格チェック・IRT-CAT), `gamification.ts` (デイリーリング・7日自動付与フリーズ最大2個・1日抜け自動保護・XP・単元冠バッジ)
+- [x] **Phase 3**: `tests/domain.test.ts` **★品質ゲート1（層1：数理・移行・XSS・リンター実証）合格**
 
 ### 第2部：3-2-1 鉄壁ストレージ ＆ GitHub分割同期（`src/storage/`）
 - [ ] **Phase 4**: `db.ts` (Dexie + persist + 3世代スナップショット), `repository.ts`, `backup.ts` (SHA-256), `sampleBook.ts`
@@ -44,8 +44,14 @@
 ## 5層品質ゲート実測ログ
 
 ### 品質ゲート1（Phase 3：層1 ドメイン数理＆移行）
-- `npm run test` (`tests/domain.test.ts`): 未実施
-- FSRS v5 記憶率/安定度テスト・v2.0.0無損失変換・XSS＆数式共存・悪問リンター＆自動修復: 未実施
+- `npm run build` (`tsc --noEmit && vite build`): **合格（0警告・0エラー / 3.02s / PWA precache 67 entries・1430.51 KiB・KaTeX `.woff2` 同梱）**
+- `npm run test` (`tests/domain.test.ts`): **13/13 全合格（0警告・0エラー / 669ms）**
+  - FSRS v5: `R(S,S)=0.90` 厳密一致、Again/Hard/Good/Easy 4評価の安定度・難易度・次回間隔単調整合、50回連続混合レビューで NaN/負値/Infinity ゼロ、リハビリ優先キュー（`0.70〜0.89` 優先 vs `lowest_retention`）およびセッション上限検証済み
+  - 2軸設計: 通常演習/復習での連続誤答によるスコア/ティア不減不変条件、8ステージ統一ティア＆透明3指標昇格チェック、IRT-CAT出題選定、7日毎ストリークフリーズ付与（最大2個）＆1日抜け自動保護検証済み
+  - v2.0.0 無損失移行: リポジトリ内フィクスチャ（全6形式・SVG・履歴・能力値）＋実測バックアップ `reference/studyshelf-backup-2026-12-20.json`（1書籍・18単元・257問・99履歴・10講義完了・`zeolite_01` 877pt Master）の0件欠落移行を実証済み
+  - 悪問リンター＆純粋TSサニタイザ: `上図/上表`・`difficulty_band`・`source_metrics` の検知＆1タップ自動修復、外部参照・選択肢文字数偏り・二重否定・解説欠落・未閉鎖KaTeX・生`<sub>`/`<sup>`検知、XSS 100%無害化と `$x < y > z$` 不等号保護の両立を実証済み
+  - `src/domain/*.ts` の DOM / React / Dexie / Zustand 非依存（純粋TS）を確認済み
+- Playwright: CLI `1.66.1`・Chromium (`chromium-1260` + `chromium_headless_shell-1260`) 導入済み（`PW_USE_CHROME=1` で `channel: 'chrome'` フォールバック対応）
 
 ### 品質ゲート2（Phase 5〜6：ストレージ同期＆層2 教材ワークフロー）
 - `tests/storage_sync.test.ts`（SHA-256バックアップ・GitHub分割同期マージ・暗号引き継ぎ・スナップショット復旧）: 未実施
@@ -97,5 +103,5 @@
 ---
 
 ## 中断メモ / 次セッション開始点
-- **現在の状態**: Pre-Flight 1A・1B 完了（確定版 v2.0 3文書＋`.gitignore` コミット済み）。
-- **次にやること**: **Phase 0（プロジェクト雛形構築＆初回ビルド・Playwright確認）** から実装を開始する。
+- **現在の状態**: **Phase 0〜3 完了（★品質ゲート1 合格・コミット済み）**。`src/domain/` 全7モジュール＋`tests/domain.test.ts`（13/13合格）＋ビルド＆Playwright Chromium導入まで完了。
+- **次にやること**: **Phase 4（`src/storage/db.ts`, `repository.ts`, `backup.ts`, `sampleBook.ts`）** から実装を開始する。

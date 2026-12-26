@@ -1,0 +1,774 @@
+import {
+  computeDifficultyBand,
+  computeSourceMetrics,
+  type QuestionV3,
+  type UnitV3,
+} from './schema';
+import { stripHtmlToPlainText } from './sanitize';
+
+export type LintSeverity = 'error' | 'warning' | 'info';
+
+export type LintRuleId =
+  | 'top_reference_mismatch'
+  | 'difficulty_band_mismatch'
+  | 'source_metrics_mismatch'
+  | 'external_reference'
+  | 'choice_length_bias'
+  | 'double_negation'
+  | 'explanation_missing'
+  | 'unclosed_katex'
+  | 'raw_sub_sup_overuse'
+  | 'answer_integrity'
+  | 'duplicate_question_id';
+
+export interface LintIssue {
+  ruleId: LintRuleId;
+  severity: LintSeverity;
+  message: string;
+  questionId?: string;
+  cardId?: string;
+  field?: string;
+  autoFixable: boolean;
+}
+
+export interface LintReport {
+  score: number; // 0..100
+  issues: LintIssue[];
+  errorCount: number;
+  warningCount: number;
+  infoCount: number;
+  autoFixableCount: number;
+  affectedQuestionIds: string[];
+}
+
+export interface AutoFixAction {
+  ruleId: LintRuleId;
+  target: string;
+  description: string;
+}
+
+export interface AutoFixResult {
+  fixedUnit: UnitV3;
+  appliedFixes: AutoFixAction[];
+  beforeReport: LintReport;
+  afterReport: LintReport;
+}
+
+// ============================================================================
+// Pattern Rules
+// ============================================================================
+
+const TOP_REF_REPLACEMENTS: Array<{ pattern: RegExp; replacement: string; label: string }> = [
+  { pattern: /上記の図/g, replacement: '下図', label: '上記の図→下図' },
+  { pattern: /上の図/g, replacement: '下図', label: '上の図→下図' },
+  { pattern: /上図/g, replacement: '下図', label: '上図→下図' },
+  { pattern: /上記の表/g, replacement: '下表', label: '上記の表→下表' },
+  { pattern: /上の表/g, replacement: '下表', label: '上の表→下表' },
+  { pattern: /上表/g, replacement: '下表', label: '上表→下表' },
+  { pattern: /上記のグラフ/g, replacement: '下のグラフ', label: '上記のグラフ→下のグラフ' },
+  { pattern: /上記グラフ/g, replacement: '下のグラフ', label: '上記グラフ→下のグラフ' },
+  { pattern: /上のグラフ/g, replacement: '下のグラフ', label: '上のグラフ→下のグラフ' },
+  { pattern: /上グラフ/g, replacement: '下のグラフ', label: '上グラフ→下のグラフ' },
+];
+
+const TOP_REF_DETECT_RE =
+  /(?:上記の図|上の図|上図|上記の表|上の表|上表|上記のグラフ|上記グラフ|上のグラフ|上グラフ)/;
+
+const EXTERNAL_REF_PATTERNS: Array<{ re: RegExp; label: string }> = [
+  { re: /図\s*\d+(?:\.\d+)+/, label: '外部図番号参照' },
+  { re: /図\s*\d+\s*(?:を?参照|に示|より)/, label: '外部図参照' },
+  { re: /表\s*\d+(?:\.\d+)+/, label: '外部表番号参照' },
+  { re: /表\s*\d+\s*(?:を?参照|に示|より)/, label: '外部表参照' },
+  { re: /(?:p|P)\.\s*\d+/, label: 'ページ番号参照' },
+  { re: /\d+\s*ページ(?:を?参照|に記載|の)/, label: 'ページ番号参照' },
+  { re: /(?:本書では|本書に|本文では|本文参照|テキスト参照|テキストでは)/, label: '外部本文参照' },
+  { re: /(?:前節|次節|前章|次章|第\d+章)(?:で述べ|を参照|に示|の通り)/, label: '他章節参照' },
+];
+
+const DOUBLE_NEGATION_PATTERNS: RegExp[] = [
+  /正しくない[^\n。]*ではない/,
+  /誤っている[^\n。]*ではない/,
+  /誤り[^\n。]*でない/,
+  /不適切[^\n。]*でない/,
+  /適切でない[^\n。]*ではない/,
+  /ないとは(?:いえない|言えない)/,
+  /ないわけではない/,
+  /含まれない[^\n。]*(?:ではない|以外)/,
+  /該当しない[^\n。]*(?:ではない|以外)/,
+  /できない[^\n。]*ではない/,
+];
+
+// ============================================================================
+// Unclosed KaTeX Detector
+// ============================================================================
+
+export function hasUnclosedKatex(text: string): boolean {
+  if (!text || !text.includes('$')) return false;
+
+  let i = 0;
+  const n = text.length;
+  let inBlock = false;
+  let inInline = false;
+
+  while (i < n) {
+    // Skip escaped dollar sign
+    if (text[i] === '\\' && i + 1 < n && text[i + 1] === '$') {
+      i += 2;
+      continue;
+    }
+
+    if (text[i] === '$') {
+      const isDouble = i + 1 < n && text[i + 1] === '$';
+      if (inBlock) {
+        if (isDouble) {
+          inBlock = false;
+          i += 2;
+          continue;
+        }
+        i += 1;
+        continue;
+      }
+      if (inInline) {
+        if (isDouble) {
+          // Inline math interrupted by $$ -> malformed
+          return true;
+        }
+        inInline = false;
+        i += 1;
+        continue;
+      }
+      // Currently outside math
+      if (isDouble) {
+        inBlock = true;
+        i += 2;
+        continue;
+      }
+      inInline = true;
+      i += 1;
+      continue;
+    }
+
+    if (inInline && (text[i] === '\n' || text[i] === '\r')) {
+      // Unclosed inline math crossed a line break
+      return true;
+    }
+
+    i += 1;
+  }
+
+  return inBlock || inInline;
+}
+
+// ============================================================================
+// Raw <sub>/<sup> Overuse Detector
+// ============================================================================
+
+function countRawSubSup(text: string): number {
+  const matches = text.match(/<(?:sub|sup)\b[^>]*>/gi);
+  return matches ? matches.length : 0;
+}
+
+// ============================================================================
+// Choice Length Bias Detector
+// ============================================================================
+
+function checkChoiceLengthBias(q: QuestionV3): LintIssue | null {
+  if (q.type !== 'single_choice' && q.type !== 'multi_select') return null;
+  const choices = q.payload.choices;
+  if (choices.length < 3) return null;
+
+  const correctSet = new Set(q.type === 'single_choice' ? [q.answer] : q.answer);
+  const correctLens: number[] = [];
+  const distractorLens: number[] = [];
+
+  for (const ch of choices) {
+    const len = stripHtmlToPlainText(ch.text_html).length;
+    if (correctSet.has(ch.id)) {
+      correctLens.push(len);
+    } else {
+      distractorLens.push(len);
+    }
+  }
+
+  if (correctLens.length === 0 || distractorLens.length === 0) return null;
+
+  const avgCorrect = correctLens.reduce((a, b) => a + b, 0) / correctLens.length;
+  const avgDistractor = distractorLens.reduce((a, b) => a + b, 0) / distractorLens.length;
+  const maxDistractor = Math.max(...distractorLens);
+
+  if (
+    avgDistractor > 0 &&
+    ((avgCorrect >= avgDistractor * 1.65 && avgCorrect - maxDistractor >= 12) ||
+      (avgCorrect >= avgDistractor * 2.0 && avgCorrect >= 20))
+  ) {
+    return {
+      ruleId: 'choice_length_bias',
+      severity: 'warning',
+      questionId: q.question_id,
+      field: 'payload.choices',
+      message: `正解選択肢の平均文字数（${Math.round(avgCorrect)}字）が誤答平均（${Math.round(avgDistractor)}字）より極端に長く、長さで正解が推測できてしまいます。`,
+      autoFixable: false,
+    };
+  }
+
+  return null;
+}
+
+// ============================================================================
+// Answer Integrity Checker
+// ============================================================================
+
+function checkAnswerIntegrity(q: QuestionV3): LintIssue[] {
+  const issues: LintIssue[] = [];
+
+  switch (q.type) {
+    case 'single_choice': {
+      const ids = new Set(q.payload.choices.map((c) => c.id));
+      if (!ids.has(q.answer)) {
+        issues.push({
+          ruleId: 'answer_integrity',
+          severity: 'error',
+          questionId: q.question_id,
+          field: 'answer',
+          message: `正解ID "${q.answer}" が選択肢に存在しません。`,
+          autoFixable: false,
+        });
+      }
+      break;
+    }
+    case 'multi_select': {
+      const ids = new Set(q.payload.choices.map((c) => c.id));
+      if (q.answer.length !== q.payload.select_count) {
+        issues.push({
+          ruleId: 'answer_integrity',
+          severity: 'error',
+          questionId: q.question_id,
+          field: 'answer',
+          message: `select_count(${q.payload.select_count}) と正解配列数(${q.answer.length}) が一致しません。`,
+          autoFixable: false,
+        });
+      }
+      for (const ans of q.answer) {
+        if (!ids.has(ans)) {
+          issues.push({
+            ruleId: 'answer_integrity',
+            severity: 'error',
+            questionId: q.question_id,
+            field: 'answer',
+            message: `正解ID "${ans}" が選択肢に存在しません。`,
+            autoFixable: false,
+          });
+        }
+      }
+      break;
+    }
+    case 'cloze_choice': {
+      if (q.answer.length !== q.payload.blanks.length) {
+        issues.push({
+          ruleId: 'answer_integrity',
+          severity: 'error',
+          questionId: q.question_id,
+          field: 'answer',
+          message: `空欄数(${q.payload.blanks.length}) と正解配列数(${q.answer.length}) が一致しません。`,
+          autoFixable: false,
+        });
+      }
+      q.payload.blanks.forEach((blank, idx) => {
+        if (!q.payload.template_html.includes(`[[${blank.index}]]`)) {
+          issues.push({
+            ruleId: 'answer_integrity',
+            severity: 'error',
+            questionId: q.question_id,
+            field: 'payload.template_html',
+            message: `テンプレート内に空欄プレースホルダ [[${blank.index}]] が見つかりません。`,
+            autoFixable: false,
+          });
+        }
+        const ans = q.answer[idx];
+        if (ans !== undefined && !blank.options.includes(ans)) {
+          issues.push({
+            ruleId: 'answer_integrity',
+            severity: 'error',
+            questionId: q.question_id,
+            field: 'answer',
+            message: `空欄[[${blank.index}]] の正解 "${ans}" が選択肢に含まれていません。`,
+            autoFixable: false,
+          });
+        }
+      });
+      break;
+    }
+    case 'ordering': {
+      const itemIds = new Set(q.payload.items.map((it) => it.id));
+      if (q.answer.length !== q.payload.items.length) {
+        issues.push({
+          ruleId: 'answer_integrity',
+          severity: 'error',
+          questionId: q.question_id,
+          field: 'answer',
+          message: `並び替え要素数(${q.payload.items.length}) と正解配列数(${q.answer.length}) が一致しません。`,
+          autoFixable: false,
+        });
+      }
+      for (const ans of q.answer) {
+        if (!itemIds.has(ans)) {
+          issues.push({
+            ruleId: 'answer_integrity',
+            severity: 'error',
+            questionId: q.question_id,
+            field: 'answer',
+            message: `並び替え正解ID "${ans}" が items に存在しません。`,
+            autoFixable: false,
+          });
+        }
+      }
+      break;
+    }
+    case 'matching': {
+      const leftIds = new Set(q.payload.pairs.map((p) => p.left_id));
+      const rightIds = new Set(q.payload.pairs.map((p) => p.right_id));
+      for (const leftId of leftIds) {
+        const mapped = q.answer[leftId];
+        if (!mapped || !rightIds.has(mapped)) {
+          issues.push({
+            ruleId: 'answer_integrity',
+            severity: 'error',
+            questionId: q.question_id,
+            field: 'answer',
+            message: `マッチング左ID "${leftId}" の正解対応が不正です。`,
+            autoFixable: false,
+          });
+        }
+      }
+      break;
+    }
+    case 'true_false':
+    case 'short_recall':
+      break;
+  }
+
+  return issues;
+}
+
+// ============================================================================
+// Collect All Text Fields of a Question
+// ============================================================================
+
+function collectQuestionTextFields(q: QuestionV3): Array<{ field: string; text: string }> {
+  const fields: Array<{ field: string; text: string }> = [
+    { field: 'prompt_html', text: q.prompt_html },
+    { field: 'explanation.core', text: q.explanation.core },
+    { field: 'explanation.distractor_analysis', text: q.explanation.distractor_analysis ?? '' },
+    { field: 'explanation.takeaway', text: q.explanation.takeaway ?? '' },
+  ];
+
+  switch (q.type) {
+    case 'single_choice':
+    case 'multi_select':
+      q.payload.choices.forEach((c, idx) =>
+        fields.push({ field: `payload.choices[${idx}]`, text: c.text_html }),
+      );
+      break;
+    case 'true_false':
+      fields.push({ field: 'payload.statement_html', text: q.payload.statement_html });
+      if (q.payload.correction_html) {
+        fields.push({ field: 'payload.correction_html', text: q.payload.correction_html });
+      }
+      break;
+    case 'cloze_choice':
+      fields.push({ field: 'payload.template_html', text: q.payload.template_html });
+      q.payload.blanks.forEach((b, bIdx) =>
+        b.options.forEach((opt, oIdx) =>
+          fields.push({ field: `payload.blanks[${bIdx}].options[${oIdx}]`, text: opt }),
+        ),
+      );
+      break;
+    case 'ordering':
+      q.payload.items.forEach((it, idx) =>
+        fields.push({ field: `payload.items[${idx}]`, text: it.text_html }),
+      );
+      break;
+    case 'matching':
+      q.payload.pairs.forEach((p, idx) => {
+        fields.push({ field: `payload.pairs[${idx}].left_html`, text: p.left_html });
+        fields.push({ field: `payload.pairs[${idx}].right_html`, text: p.right_html });
+      });
+      break;
+    case 'short_recall':
+      fields.push({ field: 'payload.model_answer_html', text: q.payload.model_answer_html });
+      if (q.payload.prompt_hint) {
+        fields.push({ field: 'payload.prompt_hint', text: q.payload.prompt_hint });
+      }
+      break;
+  }
+
+  return fields;
+}
+
+// ============================================================================
+// Main Unit Linter
+// ============================================================================
+
+export function lintUnit(unit: UnitV3): LintReport {
+  const issues: LintIssue[] = [];
+  const seenQuestionIds = new Set<string>();
+
+  // 1. Check lecture cards for unclosed KaTeX & raw sub/sup overuse
+  for (const card of unit.lecture_cards) {
+    const cardTexts = [
+      { field: 'body_html', text: card.body_html },
+      { field: 'memory_hook', text: card.memory_hook ?? '' },
+      ...card.key_points.map((kp, i) => ({ field: `key_points[${i}]`, text: kp })),
+    ];
+    if (card.micro_check) {
+      cardTexts.push({ field: 'micro_check.question_html', text: card.micro_check.question_html });
+      cardTexts.push({ field: 'micro_check.feedback_html', text: card.micro_check.feedback_html });
+    }
+    for (const entry of cardTexts) {
+      if (hasUnclosedKatex(entry.text)) {
+        issues.push({
+          ruleId: 'unclosed_katex',
+          severity: 'error',
+          cardId: card.card_id,
+          field: entry.field,
+          message: `講義カード ${card.card_id} (${entry.field}) に未閉鎖の KaTeX 数式記法（$ / $$）があります。`,
+          autoFixable: false,
+        });
+      }
+    }
+    const cardSubSup = countRawSubSup(card.body_html);
+    if (cardSubSup >= 4) {
+      issues.push({
+        ruleId: 'raw_sub_sup_overuse',
+        severity: 'info',
+        cardId: card.card_id,
+        field: 'body_html',
+        message: `講義カード ${card.card_id} に生の <sub>/<sup> が ${cardSubSup} 箇所あります。化学式・数式には KaTeX ($...$) の利用を推奨します。`,
+        autoFixable: false,
+      });
+    }
+  }
+
+  // 2. Check questions
+  for (const q of unit.questions) {
+    if (seenQuestionIds.has(q.question_id)) {
+      issues.push({
+        ruleId: 'duplicate_question_id',
+        severity: 'error',
+        questionId: q.question_id,
+        message: `重複した question_id "${q.question_id}" が検出されました。`,
+        autoFixable: false,
+      });
+    }
+    seenQuestionIds.add(q.question_id);
+
+    // 2a. Difficulty band mismatch (auto-fixable)
+    const expectedBand = computeDifficultyBand(q.difficulty);
+    if (q.difficulty_band !== expectedBand) {
+      issues.push({
+        ruleId: 'difficulty_band_mismatch',
+        severity: 'warning',
+        questionId: q.question_id,
+        field: 'difficulty_band',
+        message: `difficulty=${q.difficulty} に対して difficulty_band="${q.difficulty_band}" です（正しくは "${expectedBand}"）。`,
+        autoFixable: true,
+      });
+    }
+
+    // 2b. Top reference mismatch: 上図/上表 -> 下図/下表 (auto-fixable)
+    const primaryTexts: Array<{ field: string; text: string }> = [
+      { field: 'prompt_html', text: q.prompt_html },
+    ];
+    if (q.type === 'true_false') {
+      primaryTexts.push({ field: 'payload.statement_html', text: q.payload.statement_html });
+    } else if (q.type === 'cloze_choice') {
+      primaryTexts.push({ field: 'payload.template_html', text: q.payload.template_html });
+    }
+
+    for (const entry of primaryTexts) {
+      if (TOP_REF_DETECT_RE.test(entry.text)) {
+        issues.push({
+          ruleId: 'top_reference_mismatch',
+          severity: 'warning',
+          questionId: q.question_id,
+          field: entry.field,
+          message: `UI上では図表が問題文の下に描画されるため、「上図/上表」表記は位置ズレを起こします（「下図/下表」へ自動修復可能）。`,
+          autoFixable: true,
+        });
+      }
+
+      // 2c. External references
+      const plain = stripHtmlToPlainText(entry.text);
+      for (const ext of EXTERNAL_REF_PATTERNS) {
+        if (ext.re.test(plain)) {
+          issues.push({
+            ruleId: 'external_reference',
+            severity: 'error',
+            questionId: q.question_id,
+            field: entry.field,
+            message: `問題文が外部資料へ依存しています（${ext.label}）。問題単体で完結させてください。`,
+            autoFixable: false,
+          });
+          break;
+        }
+      }
+
+      // 2d. Double negation
+      for (const dn of DOUBLE_NEGATION_PATTERNS) {
+        if (dn.test(plain)) {
+          issues.push({
+            ruleId: 'double_negation',
+            severity: 'warning',
+            questionId: q.question_id,
+            field: entry.field,
+            message: `二重否定表現が検出されました。学習者の誤読を防ぐため肯定形または単一否定へ書き換えてください。`,
+            autoFixable: false,
+          });
+          break;
+        }
+      }
+    }
+
+    // 2e. Choice length bias
+    const biasIssue = checkChoiceLengthBias(q);
+    if (biasIssue) {
+      issues.push(biasIssue);
+    }
+
+    // 2f. Explanation completeness
+    if (stripHtmlToPlainText(q.explanation.core).length < 10) {
+      issues.push({
+        ruleId: 'explanation_missing',
+        severity: 'error',
+        questionId: q.question_id,
+        field: 'explanation.core',
+        message: `解説の核心（explanation.core）が欠落または極端に短すぎます。`,
+        autoFixable: false,
+      });
+    }
+    if (
+      q.type !== 'short_recall' &&
+      stripHtmlToPlainText(q.explanation.distractor_analysis ?? '').length < 5
+    ) {
+      issues.push({
+        ruleId: 'explanation_missing',
+        severity: 'warning',
+        questionId: q.question_id,
+        field: 'explanation.distractor_analysis',
+        message: `誤答の反証解説（explanation.distractor_analysis）が欠落しています。`,
+        autoFixable: false,
+      });
+    }
+    if (stripHtmlToPlainText(q.explanation.takeaway ?? '').length < 5) {
+      issues.push({
+        ruleId: 'explanation_missing',
+        severity: 'warning',
+        questionId: q.question_id,
+        field: 'explanation.takeaway',
+        message: `類題の判断軸（explanation.takeaway）が欠落しています。`,
+        autoFixable: false,
+      });
+    }
+
+    // 2g. Unclosed KaTeX & raw sub/sup overuse across all question fields
+    const allFields = collectQuestionTextFields(q);
+    let totalSubSup = 0;
+    for (const f of allFields) {
+      if (hasUnclosedKatex(f.text)) {
+        issues.push({
+          ruleId: 'unclosed_katex',
+          severity: 'error',
+          questionId: q.question_id,
+          field: f.field,
+          message: `フィールド ${f.field} に未閉鎖の KaTeX 数式記法（$ / $$）があります。`,
+          autoFixable: false,
+        });
+      }
+      totalSubSup += countRawSubSup(f.text);
+    }
+    if (totalSubSup >= 3) {
+      issues.push({
+        ruleId: 'raw_sub_sup_overuse',
+        severity: 'info',
+        questionId: q.question_id,
+        field: 'prompt_html',
+        message: `問題内に生の <sub>/<sup> タグが ${totalSubSup} 箇所あります。KaTeX 数式記法（例: $\\text{SiO}_2$）への統一を推奨します。`,
+        autoFixable: false,
+      });
+    }
+
+    // 2h. Answer integrity
+    issues.push(...checkAnswerIntegrity(q));
+  }
+
+  // 3. Check source_metrics consistency (auto-fixable)
+  const expectedMetrics = computeSourceMetrics(
+    unit.lecture_cards,
+    unit.questions,
+    unit.source_metrics,
+  );
+  const sm = unit.source_metrics;
+  const metricsMismatchReasons: string[] = [];
+
+  if (sm.total_cards !== expectedMetrics.total_cards) {
+    metricsMismatchReasons.push(
+      `total_cards (${sm.total_cards} ≠ ${expectedMetrics.total_cards})`,
+    );
+  }
+  if (sm.total_questions !== expectedMetrics.total_questions) {
+    metricsMismatchReasons.push(
+      `total_questions (${sm.total_questions} ≠ ${expectedMetrics.total_questions})`,
+    );
+  }
+  if (
+    sm.difficulty_summary.min !== expectedMetrics.difficulty_summary.min ||
+    sm.difficulty_summary.max !== expectedMetrics.difficulty_summary.max ||
+    sm.difficulty_summary.avg !== expectedMetrics.difficulty_summary.avg ||
+    sm.difficulty_summary.bands.basic !== expectedMetrics.difficulty_summary.bands.basic ||
+    sm.difficulty_summary.bands.standard !== expectedMetrics.difficulty_summary.bands.standard ||
+    sm.difficulty_summary.bands.advanced !== expectedMetrics.difficulty_summary.bands.advanced
+  ) {
+    metricsMismatchReasons.push('difficulty_summary');
+  }
+  const allTypes = new Set([
+    ...Object.keys(sm.type_distribution),
+    ...Object.keys(expectedMetrics.type_distribution),
+  ]);
+  for (const t of allTypes) {
+    if ((sm.type_distribution[t] ?? 0) !== (expectedMetrics.type_distribution[t] ?? 0)) {
+      metricsMismatchReasons.push(`type_distribution.${t}`);
+      break;
+    }
+  }
+
+  if (metricsMismatchReasons.length > 0) {
+    issues.push({
+      ruleId: 'source_metrics_mismatch',
+      severity: 'warning',
+      field: 'source_metrics',
+      message: `source_metrics の集計値が実データとズレています: ${metricsMismatchReasons.join(', ')}（自動修復可能）。`,
+      autoFixable: true,
+    });
+  }
+
+  // Compute score & summary
+  let errorCount = 0;
+  let warningCount = 0;
+  let infoCount = 0;
+  let autoFixableCount = 0;
+  const affectedSet = new Set<string>();
+
+  for (const issue of issues) {
+    if (issue.severity === 'error') errorCount += 1;
+    else if (issue.severity === 'warning') warningCount += 1;
+    else infoCount += 1;
+    if (issue.autoFixable) autoFixableCount += 1;
+    if (issue.questionId) affectedSet.add(issue.questionId);
+  }
+
+  const penalty = errorCount * 15 + warningCount * 5 + infoCount * 1;
+  const score = Math.max(0, Math.min(100, 100 - penalty));
+
+  return {
+    score,
+    issues,
+    errorCount,
+    warningCount,
+    infoCount,
+    autoFixableCount,
+    affectedQuestionIds: Array.from(affectedSet),
+  };
+}
+
+// ============================================================================
+// One-Tap Auto-Fix
+// ============================================================================
+
+function replaceTopRefs(text: string): { next: string; replaced: string[] } {
+  let next = text;
+  const replaced: string[] = [];
+  for (const rule of TOP_REF_REPLACEMENTS) {
+    if (rule.pattern.test(next)) {
+      rule.pattern.lastIndex = 0;
+      next = next.replace(rule.pattern, rule.replacement);
+      replaced.push(rule.label);
+    }
+  }
+  return { next, replaced };
+}
+
+export function autoFixUnit(unit: UnitV3): AutoFixResult {
+  const beforeReport = lintUnit(unit);
+  const fixedUnit: UnitV3 = structuredClone(unit);
+  const appliedFixes: AutoFixAction[] = [];
+
+  for (const q of fixedUnit.questions) {
+    // Fix difficulty_band
+    const expectedBand = computeDifficultyBand(q.difficulty);
+    if (q.difficulty_band !== expectedBand) {
+      const prev = q.difficulty_band;
+      q.difficulty_band = expectedBand;
+      appliedFixes.push({
+        ruleId: 'difficulty_band_mismatch',
+        target: q.question_id,
+        description: `${q.question_id}: difficulty_band を "${prev}" → "${expectedBand}" へ修正`,
+      });
+    }
+
+    // Fix 上図/上表 in prompt_html
+    const promptRes = replaceTopRefs(q.prompt_html);
+    if (promptRes.replaced.length > 0) {
+      q.prompt_html = promptRes.next;
+      appliedFixes.push({
+        ruleId: 'top_reference_mismatch',
+        target: `${q.question_id}.prompt_html`,
+        description: `${q.question_id}: ${promptRes.replaced.join(', ')}`,
+      });
+    }
+
+    if (q.type === 'true_false') {
+      const stmtRes = replaceTopRefs(q.payload.statement_html);
+      if (stmtRes.replaced.length > 0) {
+        q.payload.statement_html = stmtRes.next;
+        appliedFixes.push({
+          ruleId: 'top_reference_mismatch',
+          target: `${q.question_id}.payload.statement_html`,
+          description: `${q.question_id}: ${stmtRes.replaced.join(', ')}`,
+        });
+      }
+    } else if (q.type === 'cloze_choice') {
+      const tplRes = replaceTopRefs(q.payload.template_html);
+      if (tplRes.replaced.length > 0) {
+        q.payload.template_html = tplRes.next;
+        appliedFixes.push({
+          ruleId: 'top_reference_mismatch',
+          target: `${q.question_id}.payload.template_html`,
+          description: `${q.question_id}: ${tplRes.replaced.join(', ')}`,
+        });
+      }
+    }
+  }
+
+  // Recompute source_metrics
+  const recomputed = computeSourceMetrics(
+    fixedUnit.lecture_cards,
+    fixedUnit.questions,
+    fixedUnit.source_metrics,
+  );
+  if (JSON.stringify(fixedUnit.source_metrics) !== JSON.stringify(recomputed)) {
+    fixedUnit.source_metrics = recomputed;
+    appliedFixes.push({
+      ruleId: 'source_metrics_mismatch',
+      target: 'source_metrics',
+      description: 'source_metrics の件数・難易度分布・出題形式集計を実データと同期',
+    });
+  }
+
+  const afterReport = lintUnit(fixedUnit);
+  return {
+    fixedUnit,
+    appliedFixes,
+    beforeReport,
+    afterReport,
+  };
+}

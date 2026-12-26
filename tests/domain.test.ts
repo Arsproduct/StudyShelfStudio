@@ -1,0 +1,1064 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  UnitV3Schema,
+  computeDifficultyBand,
+  computeSourceMetrics,
+  type BackupV2,
+  type DailyStat,
+  type QuestionV3,
+  type ReviewCard,
+  type UnitV2,
+  type UnitV3,
+} from '../src/domain/schema';
+import {
+  prepareSafeMathHtml,
+  protectMathTokens,
+  restoreMathTokens,
+  sanitizeHtml,
+  sanitizeHtmlPreservingMath,
+  sanitizeSvg,
+} from '../src/domain/sanitize';
+import { autoFixUnit, hasUnclosedKatex, lintUnit } from '../src/domain/questionLinter';
+import { migrateBackupV2ToV3, migrateUnitV2ToV3 } from '../src/domain/v2Migration';
+import {
+  FSRS_RATING,
+  FSRS_STATE,
+  MS_PER_DAY,
+  buildReviewQueue,
+  computeRetrievability,
+  createNewReviewCard,
+  formatIntervalLabel,
+  getCardRetrievability,
+  reviewCard,
+  scheduleAllRatings,
+} from '../src/domain/fsrs';
+import {
+  applyAssessmentResults,
+  createInitialBookScore,
+  evaluateBookRank,
+  getTierIndex,
+  recordPracticeAnswer,
+  selectNextCatQuestion,
+} from '../src/domain/ranking';
+import {
+  MAX_STREAK_FREEZES,
+  calculateAnswerXp,
+  computeUnitMastery,
+  evaluateDailyRing,
+  evaluateStreak,
+  getLevelFromXp,
+} from '../src/domain/gamification';
+
+// ============================================================================
+// Shared Test Fixtures
+// ============================================================================
+
+function buildSampleV2Unit(): UnitV2 {
+  return {
+    schema_version: '2.0.0',
+    book: {
+      book_id: 'chem_01',
+      title: '無機材料化学の基礎',
+      short_title: '無機材料',
+      theme_color: '#1D4ED8',
+      structure_type: 'chapter_unit',
+    },
+    part: null,
+    chapter: {
+      chapter_id: 'ch-01',
+      chapter_number: '1',
+      title: '多孔質結晶の構造',
+      order: 1,
+    },
+    unit: {
+      unit_id: 'ch-01-u-01',
+      unit_number: '1.1',
+      title: '骨格組成と細孔径',
+      subtitle: '基礎概念の確認',
+      order: 1,
+      page_range: '10-18',
+      estimated_study_minutes: 15,
+      generated_at: '2026-12-20',
+      updatedAt: 1797713352230,
+    },
+    source_metrics: {
+      source_pages: 9,
+      estimated_char_count: 4200,
+      key_concepts_count: 2,
+      key_concepts: ['TO4四面体骨格', '細孔分類'],
+      total_cards: 1,
+      total_questions: 6,
+      difficulty_summary: {
+        min: 20,
+        max: 85,
+        avg: 51,
+        bands: { basic: 2, standard: 2, advanced: 2 },
+      },
+      type_distribution: {
+        single_choice: 1,
+        multi_select: 1,
+        true_false: 1,
+        cloze_choice: 1,
+        ordering: 1,
+        matching: 1,
+      },
+    },
+    lecture_cards: [
+      {
+        card_id: 'lc-01',
+        order: 1,
+        tag: '重要',
+        title: '骨格構造の基本',
+        body_html: '<p>結晶骨格は $\\text{TO}_{4/2}$ の3次元連結で形成される。</p>',
+        key_points: ['頂点酸素を共有する', 'Si/Al比により酸性質が変わる'],
+        comparison_table: {
+          headers: ['種別', '細孔径'],
+          rows: [
+            ['小細孔', '0.4 nm'],
+            ['大細孔', '0.74 nm'],
+          ],
+        },
+        stimulus: {
+          type: 'svg',
+          caption: '骨格模式図',
+          svg_html:
+            '<svg viewBox="0 0 120 80" xmlns="http://www.w3.org/2000/svg"><circle cx="60" cy="40" r="24" fill="#EFF6FF" stroke="#1D4ED8"/></svg>',
+        },
+        memory_hook: '酸素は2つの四面体で共有＝4/2',
+      },
+    ],
+    questions: [
+      {
+        question_id: 'q-sc',
+        difficulty: 20,
+        difficulty_band: 'basic',
+        discrimination: 1.0,
+        type: 'single_choice',
+        concept_tag: 'TO4四面体骨格',
+        prompt_html: '基本組成が $\\text{TO}_2$ と表される理由として最も適切なものを選べ。',
+        stimulus: {
+          type: 'svg',
+          caption: '四面体連結図',
+          svg_html: '<svg viewBox="0 0 100 60"><rect width="100" height="60" fill="#F8FAFC"/></svg>',
+        },
+        payload: {
+          choices: [
+            { id: 'A', text_html: '頂点酸素を隣接四面体で共有するため' },
+            { id: 'B', text_html: '酸素原子の半分が脱離するため' },
+            { id: 'C', text_html: '金属原子が2配位をとるため' },
+            { id: 'D', text_html: '層間水として分離されるため' },
+          ],
+        },
+        answer: 'A',
+        explanation: {
+          core: '各酸素原子は2つの四面体に共有されるため組成比は1:2となる。',
+          distractor_analysis: 'B〜Dはいずれも共有結合ネットワークの構造原理に反する。',
+          takeaway: '架橋配位数は1/2寄与で数えるのが原則。',
+        },
+        source_page: 'p.11',
+      },
+      {
+        question_id: 'q-ms',
+        difficulty: 55,
+        difficulty_band: 'standard',
+        discrimination: 1.1,
+        type: 'multi_select',
+        concept_tag: '細孔分類',
+        prompt_html: 'ミクロ細孔に関する正しい記述を2つ選べ。',
+        stimulus: {
+          type: 'table',
+          caption: '細孔区分',
+          headers: ['区分', '直径'],
+          rows: [['ミクロ', '2 nm以下']],
+        },
+        payload: {
+          select_count: 2,
+          choices: [
+            { id: 'A', text_html: 'IUPACでは直径2 nm以下と定義される' },
+            { id: 'B', text_html: '分子ふるい効果により形状選択性を示す' },
+            { id: 'C', text_html: '直径50 nm以上の空隙のみを指す' },
+            { id: 'D', text_html: 'すべて非晶質材料に限定される' },
+          ],
+        },
+        answer: ['A', 'B'],
+        explanation: {
+          core: 'ミクロ細孔は直径2 nm以下の細孔であり、分子サイズ選別が可能。',
+          distractor_analysis: '50 nm以上はマクロ細孔であり、非晶質限定でもない。',
+          takeaway: 'ミクロ(<2nm)・メソ(2-50nm)・マクロ(>50nm)を区別する。',
+        },
+        source_page: 'p.12',
+      },
+      {
+        question_id: 'q-tf',
+        difficulty: 30,
+        difficulty_band: 'basic',
+        discrimination: 1.0,
+        type: 'true_false',
+        concept_tag: '細孔分類',
+        prompt_html: '次の記述の正誤を判定せよ。',
+        stimulus: null,
+        payload: {
+          statement_html: '10個のT原子で囲まれた環には架橋酸素も10個含まれる。',
+          correction_html: '',
+        },
+        answer: true,
+        explanation: {
+          core: '環ではT原子と酸素原子が交互に並ぶため同数になる。',
+          distractor_analysis: '1つのTに4酸素が配位することと環構成数を混同しやすい。',
+          takeaway: 'n員環＝T原子n個＋酸素n個。',
+        },
+        source_page: 'p.13',
+      },
+      {
+        question_id: 'q-cloze',
+        difficulty: 50,
+        difficulty_band: 'standard',
+        discrimination: 1.05,
+        type: 'cloze_choice',
+        concept_tag: 'TO4四面体骨格',
+        prompt_html: '空欄に適切な語句を入れよ。',
+        stimulus: null,
+        payload: {
+          template_html: '骨格Siの一部をAlで置換すると[[1]]電荷が生じ、[[2]]が補償する。',
+          blanks: [
+            { index: 1, options: ['負', '正', '中性'] },
+            { index: 2, options: ['陽イオン', '陰イオン', '希ガス'] },
+          ],
+        },
+        answer: ['負', '陽イオン'],
+        explanation: {
+          core: 'Si(+4)をAl(+3)で置換すると-1の負電荷が生じ、対陽イオンが補償する。',
+          distractor_analysis: '正電荷や陰イオンでは電気的中性を保てない。',
+          takeaway: '低原子価置換は骨格負電荷を生む。',
+        },
+        source_page: 'p.14',
+      },
+      {
+        question_id: 'q-ord',
+        difficulty: 72,
+        difficulty_band: 'advanced',
+        discrimination: 1.2,
+        type: 'ordering',
+        concept_tag: 'TO4四面体骨格',
+        prompt_html: 'イオン交換が起きる因果順に並べよ。',
+        stimulus: null,
+        payload: {
+          instruction: '原因から結果の順に選択',
+          items: [
+            { id: '1', text_html: 'Siの一部がAlに置換される' },
+            { id: '2', text_html: '骨格に負電荷が発生する' },
+            { id: '3', text_html: '細孔内の対陽イオンが別イオンと交換する' },
+          ],
+        },
+        answer: ['1', '2', '3'],
+        explanation: {
+          core: '同型置換→負電荷発生→静電的に保持された陽イオンの交換の順。',
+          distractor_analysis: '負電荷なしでは静電的陽イオン保持が成立しない。',
+          takeaway: '組成変化→電荷変化→機能発現の因果で整理する。',
+        },
+        source_page: 'p.15',
+      },
+      {
+        question_id: 'q-match',
+        difficulty: 85,
+        difficulty_band: 'advanced',
+        discrimination: 1.3,
+        type: 'matching',
+        concept_tag: '細孔分類',
+        prompt_html: '骨格コードと細孔サイズを正しく対応付けよ。',
+        stimulus: null,
+        payload: {
+          pairs: [
+            { left_id: 'L1', left_html: 'LTA', right_id: 'R1', right_html: '8員環・小細孔' },
+            { left_id: 'L2', left_html: 'MFI', right_id: 'R2', right_html: '10員環・中細孔' },
+            { left_id: 'L3', left_html: 'FAU', right_id: 'R3', right_html: '12員環・大細孔' },
+          ],
+        },
+        answer: { L1: 'R1', L2: 'R2', L3: 'R3' },
+        explanation: {
+          core: 'LTAは8員環、MFIは10員環、FAUは12員環の代表骨格である。',
+          distractor_analysis: '員環数と骨格名の入れ替えに注意。',
+          takeaway: '8-10-12員環の代表例をセットで記憶する。',
+        },
+        source_page: 'p.16',
+      },
+    ],
+  };
+}
+
+function buildSampleV2Backup(): BackupV2 {
+  const unit = buildSampleV2Unit();
+  const baseTs = Date.UTC(2026, 11, 20, 8, 0, 0);
+  return {
+    backup_version: '2.0.0',
+    exported_at: '2026-12-20T08:00:00.000Z',
+    state: {
+      storageVersion: '2.0.0',
+      updatedAt: baseTs,
+      books: {
+        chem_01: {
+          book_id: 'chem_01',
+          title: '無機材料化学の基礎',
+          short_title: '無機材料',
+          theme_color: '#1D4ED8',
+          structure_type: 'chapter_unit',
+          createdAt: baseTs - 86_400_000,
+          updatedAt: baseTs,
+          units: { '0': unit },
+        },
+      },
+      progress: {
+        history: {
+          'q-sc': {
+            attempts: 3,
+            correctCount: 3,
+            streak: 3,
+            lastResult: true,
+            isUnsure: false,
+            lastAnsweredAt: baseTs - 2 * MS_PER_DAY,
+            nextReviewAt: baseTs + 5 * MS_PER_DAY,
+          },
+          'q-ord': {
+            attempts: 2,
+            correctCount: 1,
+            streak: 0,
+            lastResult: false,
+            isUnsure: true,
+            lastAnsweredAt: baseTs - MS_PER_DAY,
+            nextReviewAt: baseTs - 10_000,
+          },
+        },
+        abilities: {
+          'book:chem_01': {
+            theta: 72.5,
+            rd: 10.2,
+            answeredCount: 18,
+            uniqueSolvedIds: ['q-sc', 'q-ms', 'q-tf', 'q-cloze'],
+            highDiffAttempts: 4,
+            highDiffCorrect: 3,
+            lastUpdatedAt: baseTs,
+          },
+        },
+        completedLectures: {
+          'ch-01-u-01': baseTs - 3600_000,
+        },
+      },
+    },
+  };
+}
+
+// ============================================================================
+// 1. FSRS v5 Mathematical Invariants & Rehab Priority Queue
+// ============================================================================
+
+describe('FSRS v5 Spaced Repetition Engine', () => {
+  const t0 = Date.UTC(2026, 11, 20, 9, 0, 0);
+
+  it('maintains retrievability bounds [0, 1] and R(t = S, S) === 0.90 exactly', () => {
+    expect(computeRetrievability(0, 10)).toBeCloseTo(1.0, 6);
+    expect(computeRetrievability(10, 10)).toBeCloseTo(0.9, 6);
+    expect(computeRetrievability(5, 5)).toBeCloseTo(0.9, 6);
+    expect(computeRetrievability(1000, 1)).toBeGreaterThan(0);
+    expect(computeRetrievability(1000, 1)).toBeLessThan(1);
+    expect(computeRetrievability(10, 0)).toBe(0);
+    expect(computeRetrievability(-5, 10)).toBeCloseTo(1.0, 6);
+
+    // Strictly decreasing as elapsed time increases
+    let prev = 1.01;
+    for (const day of [0, 1, 3, 7, 14, 30, 90, 365]) {
+      const r = computeRetrievability(day, 10);
+      expect(r).toBeLessThan(prev);
+      expect(r).toBeGreaterThanOrEqual(0);
+      expect(r).toBeLessThanOrEqual(1);
+      prev = r;
+    }
+  });
+
+  it('guarantees strict monotonicity across Again / Hard / Good / Easy for New, Review, and Same-Day cards', () => {
+    // 1) New card
+    const newCard = createNewReviewCard('q1', 'b1', 'u1', t0);
+    const newPreview = scheduleAllRatings(newCard, t0);
+
+    expect(newPreview[1].card.stability).toBeLessThan(newPreview[2].card.stability);
+    expect(newPreview[2].card.stability).toBeLessThan(newPreview[3].card.stability);
+    expect(newPreview[3].card.stability).toBeLessThan(newPreview[4].card.stability);
+
+    expect(newPreview[1].card.difficulty).toBeGreaterThan(newPreview[2].card.difficulty);
+    expect(newPreview[2].card.difficulty).toBeGreaterThan(newPreview[3].card.difficulty);
+    expect(newPreview[3].card.difficulty).toBeGreaterThan(newPreview[4].card.difficulty);
+
+    expect(newPreview[1].intervalDays).toBeLessThan(newPreview[2].intervalDays);
+    expect(newPreview[2].intervalDays).toBeLessThan(newPreview[3].intervalDays);
+    expect(newPreview[3].intervalDays).toBeLessThan(newPreview[4].intervalDays);
+
+    // 2) Mature Review card (after 4 days)
+    const afterGood = newPreview[3].card;
+    const tReview = t0 + 4 * MS_PER_DAY;
+    const revPreview = scheduleAllRatings(afterGood, tReview);
+
+    expect(revPreview[1].card.stability).toBeLessThan(revPreview[2].card.stability);
+    expect(revPreview[2].card.stability).toBeLessThan(revPreview[3].card.stability);
+    expect(revPreview[3].card.stability).toBeLessThan(revPreview[4].card.stability);
+
+    expect(revPreview[1].card.difficulty).toBeGreaterThan(revPreview[2].card.difficulty);
+    expect(revPreview[2].card.difficulty).toBeGreaterThan(revPreview[3].card.difficulty);
+    expect(revPreview[3].card.difficulty).toBeGreaterThan(revPreview[4].card.difficulty);
+
+    expect(revPreview[1].intervalDays).toBeLessThan(revPreview[2].intervalDays);
+    expect(revPreview[2].intervalDays).toBeLessThan(revPreview[3].intervalDays);
+    expect(revPreview[3].intervalDays).toBeLessThan(revPreview[4].intervalDays);
+
+    // Again must increment lapses and enter Relearning
+    expect(revPreview[1].card.lapses).toBe(afterGood.lapses + 1);
+    expect(revPreview[1].card.state).toBe(FSRS_STATE.Relearning);
+
+    // 3) Same-day review (elapsedDays < 1)
+    const tSameDay = t0 + 2 * 3600_000;
+    const sameDayPreview = scheduleAllRatings(afterGood, tSameDay);
+    expect(sameDayPreview[1].card.stability).toBeLessThan(sameDayPreview[2].card.stability);
+    expect(sameDayPreview[2].card.stability).toBeLessThan(sameDayPreview[3].card.stability);
+    expect(sameDayPreview[3].card.stability).toBeLessThan(sameDayPreview[4].card.stability);
+    expect(sameDayPreview[1].intervalDays).toBeLessThan(sameDayPreview[2].intervalDays);
+    expect(sameDayPreview[2].intervalDays).toBeLessThan(sameDayPreview[3].intervalDays);
+    expect(sameDayPreview[3].intervalDays).toBeLessThan(sameDayPreview[4].intervalDays);
+  });
+
+  it('never produces NaN, negative values, or Infinity over 50 sequential mixed reviews', () => {
+    let card = createNewReviewCard('q-sim', 'b1', 'u1', t0);
+    let now = t0;
+    const sequence = [
+      FSRS_RATING.Good,
+      FSRS_RATING.Good,
+      FSRS_RATING.Hard,
+      FSRS_RATING.Easy,
+      FSRS_RATING.Again,
+      FSRS_RATING.Good,
+      FSRS_RATING.Good,
+      FSRS_RATING.Easy,
+      FSRS_RATING.Hard,
+      FSRS_RATING.Again,
+      FSRS_RATING.Good,
+      FSRS_RATING.Easy,
+      FSRS_RATING.Good,
+      FSRS_RATING.Hard,
+      FSRS_RATING.Good,
+    ] as const;
+
+    for (let step = 0; step < 50; step += 1) {
+      const rating = sequence[step % sequence.length]!;
+      const res = reviewCard(card, rating, now);
+      card = res.card;
+
+      expect(Number.isFinite(card.stability)).toBe(true);
+      expect(card.stability).toBeGreaterThan(0);
+      expect(Number.isFinite(card.difficulty)).toBe(true);
+      expect(card.difficulty).toBeGreaterThanOrEqual(1);
+      expect(card.difficulty).toBeLessThanOrEqual(10);
+      expect(Number.isFinite(card.scheduledDays)).toBe(true);
+      expect(card.scheduledDays).toBeGreaterThan(0);
+      expect(Number.isFinite(res.retrievability)).toBe(true);
+      expect(res.retrievability).toBeGreaterThanOrEqual(0);
+      expect(res.retrievability).toBeLessThanOrEqual(1);
+
+      // Advance clock near scheduled due time
+      now += Math.max(600_000, Math.round(card.scheduledDays * MS_PER_DAY * 1.05));
+    }
+  });
+
+  it('orders rehabilitation priority queue correctly (R 0.70..0.89 first vs lowest_retention) and respects session limit', () => {
+    const now = t0 + 30 * MS_PER_DAY;
+    // Helper to synthesize a due ReviewCard with exact target R at `now`
+    const makeCardWithR = (id: string, targetR: number, excluded = false): ReviewCard => {
+      // R = (1 + (19/81) * elapsed / S)^(-0.5) => elapsed/S = (R^(-2) - 1) / (19/81)
+      const stability = 10;
+      const ratio = (Math.pow(targetR, -2) - 1) / (19 / 81);
+      const elapsedDays = Math.max(0.01, ratio * stability);
+      return {
+        questionId: id,
+        bookId: 'b1',
+        unitId: 'u1',
+        state: FSRS_STATE.Review,
+        stability,
+        difficulty: 5,
+        elapsedDays,
+        scheduledDays: stability,
+        reps: 3,
+        lapses: 0,
+        due: now - MS_PER_DAY, // Due in past
+        lastReviewedAt: now - Math.round(elapsedDays * MS_PER_DAY),
+        masteredExcluded: excluded,
+        totalAttempts: 3,
+        totalCorrect: 3,
+      };
+    };
+
+    const cards: ReviewCard[] = [
+      makeCardWithR('deep-forgot-30', 0.3),
+      makeCardWithR('deep-forgot-55', 0.55),
+      makeCardWithR('rehab-82', 0.82),
+      makeCardWithR('rehab-73', 0.73),
+      makeCardWithR('newly-due-92', 0.92),
+      makeCardWithR('excluded-75', 0.75, true),
+    ];
+
+    // Verify synthesized retrievability matches closely
+    expect(getCardRetrievability(cards[2]!, now)).toBeCloseTo(0.82, 2);
+
+    // Rehab mode: Bucket 1 (0.70..0.89 ascending) -> Bucket 2 (>0.89) -> Bucket 3 (<0.70 descending)
+    const rehabQueue = buildReviewQueue(cards, now, { mode: 'rehab', limit: 10 });
+    expect(rehabQueue.map((item) => item.card.questionId)).toEqual([
+      'rehab-73',
+      'rehab-82',
+      'newly-due-92',
+      'deep-forgot-55',
+      'deep-forgot-30',
+    ]);
+
+    // Session limit works
+    const capped = buildReviewQueue(cards, now, { mode: 'rehab', limit: 2 });
+    expect(capped).toHaveLength(2);
+    expect(capped.map((i) => i.card.questionId)).toEqual(['rehab-73', 'rehab-82']);
+
+    // Lowest retention mode: strictly ascending R
+    const lowestQueue = buildReviewQueue(cards, now, { mode: 'lowest_retention', limit: 10 });
+    expect(lowestQueue.map((item) => item.card.questionId)).toEqual([
+      'deep-forgot-30',
+      'deep-forgot-55',
+      'rehab-73',
+      'rehab-82',
+      'newly-due-92',
+    ]);
+
+    // Interval label formatting
+    expect(formatIntervalLabel(10 / 1440)).toBe('10分');
+    expect(formatIntervalLabel(0.5)).toBe('12時間');
+    expect(formatIntervalLabel(3)).toBe('3日');
+    expect(formatIntervalLabel(60)).toBe('2ヶ月');
+  });
+});
+
+// ============================================================================
+// 2. Two-Axis Design: Non-Decreasing Practice Score, 8-Stage Tiers, Streak Freeze
+// ============================================================================
+
+describe('Two-Axis Ranking & Gamification', () => {
+  const now = Date.UTC(2026, 11, 27, 8, 0, 0);
+
+  it('never decreases practice score or tier on wrong answers and awards positive effort XP', () => {
+    let scoreRec = createInitialBookScore('b1', now);
+    expect(scoreRec.tier).toBe('Unranked');
+    expect(scoreRec.score).toBe(0);
+
+    // Build up score with correct answers
+    for (let i = 0; i < 8; i += 1) {
+      scoreRec = recordPracticeAnswer(scoreRec, {
+        questionId: `q-${i}`,
+        difficulty: 60 + i * 3,
+        isCorrect: true,
+        nowMs: now + i * 1000,
+      });
+    }
+    const peakScore = scoreRec.score;
+    const peakTierIdx = getTierIndex(scoreRec.tier);
+    expect(peakScore).toBeGreaterThan(300);
+    expect(peakTierIdx).toBeGreaterThanOrEqual(getTierIndex('Silver'));
+
+    // Now answer 15 consecutive questions WRONG in normal practice / review
+    for (let i = 0; i < 15; i += 1) {
+      const xp = calculateAnswerXp({ isCorrect: false, difficulty: 80 });
+      expect(xp).toBeGreaterThan(0);
+
+      scoreRec = recordPracticeAnswer(scoreRec, {
+        questionId: `q-miss-${i}`,
+        difficulty: 80,
+        isCorrect: false,
+        nowMs: now + 10_000 + i * 1000,
+      });
+      expect(scoreRec.score).toBe(peakScore);
+      expect(getTierIndex(scoreRec.tier)).toBeGreaterThanOrEqual(peakTierIdx);
+    }
+  });
+
+  it('accurately evaluates all 8 unified tiers and transparent 3-metric promotion checklist', () => {
+    const totalQ = 20;
+    const makeRetainedCards = (count: number): ReviewCard[] =>
+      Array.from({ length: count }, (_, i) => ({
+        questionId: `q-${i}`,
+        bookId: 'b1',
+        unitId: 'u1',
+        state: FSRS_STATE.Review,
+        stability: 30,
+        difficulty: 4,
+        elapsedDays: 1,
+        scheduledDays: 30,
+        reps: 4,
+        lapses: 0,
+        due: now + 29 * MS_PER_DAY,
+        lastReviewedAt: now - MS_PER_DAY,
+        totalAttempts: 4,
+        totalCorrect: 4,
+      }));
+
+    // Stage 0: Unranked
+    const unranked = evaluateBookRank(createInitialBookScore('b1', now), {
+      totalBookQuestions: totalQ,
+      reviewCards: [],
+      nowMs: now,
+    });
+    expect(unranked.currentTier).toBe('Unranked');
+    expect(unranked.nextTier).toBe('Bronze');
+    expect(unranked.checklist).toHaveLength(3);
+
+    // Stage 2: Silver (score>=250, coverage>=20%, retention>=15%)
+    const silverEval = evaluateBookRank(
+      {
+        ...createInitialBookScore('b1', now),
+        score: 300,
+        answeredCount: 5,
+        uniqueSolvedIds: ['q-0', 'q-1', 'q-2', 'q-3'], // 4/20 = 20%
+      },
+      { totalBookQuestions: totalQ, reviewCards: makeRetainedCards(4), nowMs: now },
+    );
+    expect(silverEval.currentTier).toBe('Silver');
+    expect(silverEval.nextTier).toBe('Gold');
+    expect(silverEval.checklist).toHaveLength(3);
+    expect(silverEval.checklist[0]!.met).toBe(false); // score 300 < 400
+
+    // Stage 7: Grandmaster (score>=930, coverage>=90%, retention>=85%, highDiff>=80%)
+    const gmEval = evaluateBookRank(
+      {
+        ...createInitialBookScore('b1', now),
+        score: 960,
+        answeredCount: 50,
+        uniqueSolvedIds: Array.from({ length: 19 }, (_, i) => `q-${i}`), // 95%
+        highDiffAttempts: 10,
+        highDiffCorrect: 9, // 90%
+      },
+      {
+        totalBookQuestions: totalQ,
+        reviewCards: makeRetainedCards(18), // 90%
+        highDiffTotalInBook: 5,
+        nowMs: now,
+      },
+    );
+    expect(gmEval.currentTier).toBe('Grandmaster');
+    expect(gmEval.nextTier).toBeNull();
+    expect(gmEval.checklist.every((c) => c.met)).toBe(true);
+  });
+
+  it('selects optimal IRT-CAT questions and bounds assessment score shifts', () => {
+    const unitV3 = migrateUnitV2ToV3(buildSampleV2Unit());
+    const picked = selectNextCatQuestion(unitV3.questions, 52, new Set<string>());
+    expect(picked).not.toBeNull();
+    // Closest difficulty to theta=52 is q-cloze (50) or q-ms (55)
+    expect(['q-cloze', 'q-ms']).toContain(picked!.question_id);
+
+    const highRecord = {
+      ...createInitialBookScore('b1', now),
+      score: 700,
+      theta: 70,
+      answeredCount: 20,
+      assessmentCount: 1,
+    };
+    const afterBadTest = applyAssessmentResults(
+      highRecord,
+      [
+        { questionId: 'q1', difficulty: 30, isCorrect: false },
+        { questionId: 'q2', difficulty: 35, isCorrect: false },
+        { questionId: 'q3', difficulty: 40, isCorrect: false },
+      ],
+      undefined,
+      now,
+    );
+    // Single-assessment drop is softly capped at 50pt
+    expect(afterBadTest.score).toBeGreaterThanOrEqual(650);
+    expect(afterBadTest.assessmentCount).toBe(2);
+  });
+
+  it('auto-grants streak freezes every 7 days (max 2) and auto-protects a 1-day gap', () => {
+    const makeDay = (date: string, answered = 10): DailyStat => ({
+      date,
+      questionsAnswered: answered,
+      correctCount: Math.floor(answered * 0.8),
+      lecturesCompleted: 0,
+      xpEarned: answered * 15,
+      studyTimeMs: 300_000,
+    });
+
+    // 7 consecutive days: 2026-12-01..2026-12-07 -> earns 1 freeze
+    const sevenDays = Array.from({ length: 7 }, (_, i) =>
+      makeDay(`2026-12-${String(i + 1).padStart(2, '0')}`),
+    );
+    const eval7 = evaluateStreak(sevenDays, '2026-12-07');
+    expect(eval7.currentStreak).toBe(7);
+    expect(eval7.freezesAvailable).toBe(1);
+
+    // Miss 2026-12-08 (1-day gap!), then study on 2026-12-09 -> auto-protected!
+    const withOneGap = [...sevenDays, makeDay('2026-12-09')];
+    const evalGap = evaluateStreak(withOneGap, '2026-12-09');
+    expect(evalGap.currentStreak).toBe(8);
+    expect(evalGap.freezesAvailable).toBe(0);
+    expect(evalGap.freezesUsedDates).toEqual(['2026-12-08']);
+
+    // 21 consecutive days -> freezes capped at MAX_STREAK_FREEZES (2)
+    const twentyOneDays = Array.from({ length: 21 }, (_, i) =>
+      makeDay(`2026-12-${String(i + 1).padStart(2, '0')}`),
+    );
+    const eval21 = evaluateStreak(twentyOneDays, '2026-12-21');
+    expect(eval21.currentStreak).toBe(21);
+    expect(eval21.freezesAvailable).toBe(MAX_STREAK_FREEZES);
+
+    // 2-day gap breaks streak
+    const twoDayGap = [...sevenDays, makeDay('2026-12-10')];
+    const evalBreak = evaluateStreak(twoDayGap, '2026-12-10');
+    expect(evalBreak.currentStreak).toBe(1);
+
+    // Daily goal ring & XP level
+    const ring = evaluateDailyRing(makeDay('2026-12-27', 10), 10, '2026-12-27');
+    expect(ring.completed).toBe(true);
+    expect(ring.progress).toBe(1);
+
+    const lv1 = getLevelFromXp(0);
+    const lvHigher = getLevelFromXp(450);
+    expect(lvHigher.level).toBeGreaterThan(lv1.level);
+
+    // Unit mastery crown
+    const cardsMap = new Map<string, ReviewCard>([
+      [
+        'q1',
+        {
+          questionId: 'q1',
+          bookId: 'b1',
+          unitId: 'u1',
+          state: FSRS_STATE.Review,
+          stability: 20,
+          difficulty: 4,
+          elapsedDays: 1,
+          scheduledDays: 20,
+          reps: 3,
+          lapses: 0,
+          due: now + 19 * MS_PER_DAY,
+          lastReviewedAt: now - MS_PER_DAY,
+          totalAttempts: 3,
+          totalCorrect: 3,
+        },
+      ],
+    ]);
+    const mastery = computeUnitMastery({
+      questionIds: ['q1'],
+      reviewCardsByQuestionId: cardsMap,
+      lectureCompleted: true,
+      nowMs: now,
+    });
+    expect(mastery.stage).toBe('mastered');
+    expect(mastery.hasCrown).toBe(true);
+  });
+});
+
+// ============================================================================
+// 3. v2.0.0 Lossless Migration & v3.0.0 Extended Schema
+// ============================================================================
+
+describe('v2.0.0 Lossless Migration & v3.0.0 Schema', () => {
+  it('migrates a v2.0.0 unit and full backup without dropping a single record', () => {
+    const unitV2 = buildSampleV2Unit();
+    const migratedUnit = migrateUnitV2ToV3(unitV2);
+    expect(migratedUnit.schema_version).toBe('3.0.0');
+    expect(migratedUnit.lecture_cards).toHaveLength(1);
+    expect(migratedUnit.questions).toHaveLength(6);
+    expect(migratedUnit.lecture_cards[0]!.stimulus?.type).toBe('svg');
+    expect(migratedUnit.questions[0]!.stimulus?.type).toBe('svg');
+
+    // Idempotency
+    const reMigrated = migrateUnitV2ToV3(migratedUnit);
+    expect(reMigrated).toEqual(migratedUnit);
+
+    // Full backup migration
+    const backupV2 = buildSampleV2Backup();
+    const migrated = migrateBackupV2ToV3(backupV2);
+
+    expect(migrated.stats.bookCount).toBe(1);
+    expect(migrated.stats.unitCount).toBe(1);
+    expect(migrated.stats.lectureCardCount).toBe(1);
+    expect(migrated.stats.questionCount).toBe(6);
+    expect(migrated.stats.svgCount).toBe(2);
+    expect(migrated.stats.historyCount).toBe(2);
+    expect(migrated.stats.completedLectureCount).toBe(1);
+    expect(migrated.unmappedHistoryIds).toHaveLength(0);
+
+    // Verify FSRS conversion
+    const qScCard = migrated.reviewCards.find((c) => c.questionId === 'q-sc')!;
+    expect(qScCard.state).toBe(FSRS_STATE.Review);
+    expect(qScCard.stability).toBeGreaterThan(0);
+    expect(qScCard.difficulty).toBeGreaterThanOrEqual(1);
+    expect(qScCard.difficulty).toBeLessThanOrEqual(10);
+    expect(qScCard.reps).toBe(3);
+
+    const qOrdCard = migrated.reviewCards.find((c) => c.questionId === 'q-ord')!;
+    expect(qOrdCard.state).toBe(FSRS_STATE.Relearning);
+    expect(qOrdCard.lapses).toBe(1);
+
+    // Verify theta -> 1000-pt score & unified tier
+    const bookScore = migrated.bookScores.find((s) => s.bookId === 'chem_01')!;
+    expect(bookScore.score).toBe(725);
+    expect(bookScore.tier).toBe('Diamond');
+    expect(bookScore.uniqueSolvedIds).toEqual(['q-sc', 'q-ms', 'q-tf', 'q-cloze']);
+  });
+
+  it('validates v3.0.0 extended contract (short_recall, xy_plot, bar, cloze_terms, micro_check)', () => {
+    const base = migrateUnitV2ToV3(buildSampleV2Unit());
+    const extended: UnitV3 = {
+      ...base,
+      lecture_cards: [
+        {
+          ...base.lecture_cards[0]!,
+          cloze_terms: ['TO4四面体', 'Si/Al比'],
+          micro_check: {
+            question_html: 'Si/Al比が大きいほど親水性が高くなる？',
+            options: ['正しい', '誤り（疎水性が高くなる）'],
+            answer_index: 1,
+            feedback_html: 'Alが少ないほど極性が下がり疎水性が増します。',
+          },
+          stimulus: {
+            type: 'xy_plot',
+            caption: '吸着等温線',
+            variant: 'curve',
+            xAxis: { label: '相対圧', unit: 'P/P0', min: 0, max: 1 },
+            yAxis: { label: '吸着量', unit: 'cm3/g', min: 0, max: 200 },
+            series: [
+              {
+                label: 'I型等温線',
+                points: [
+                  { x: 0, y: 0 },
+                  { x: 0.05, y: 150 },
+                  { x: 0.8, y: 165 },
+                ],
+              },
+            ],
+            refLines: [{ axis: 'y', value: 160, label: '飽和吸着量', style: 'dashed' }],
+            annotations: [{ x: 0.1, y: 155, text: 'ミクロ細孔充填' }],
+          },
+        },
+      ],
+      questions: [
+        ...base.questions,
+        {
+          question_id: 'q-recall',
+          difficulty: 65,
+          difficulty_band: 'standard',
+          discrimination: 1.1,
+          type: 'short_recall',
+          concept_tag: 'Si/Al比',
+          prompt_html: 'Si/Al比の上昇に伴う耐熱性と疎水性の変化を簡潔に述べよ。',
+          stimulus: {
+            type: 'bar',
+            caption: 'Si/Al比と耐熱温度の比較',
+            categories: ['LTA (1)', 'FAU (2.5)', 'MFI (30)'],
+            series: [{ label: '耐熱温度 (°C)', values: [700, 800, 1100] }],
+            showValues: true,
+          },
+          payload: {
+            prompt_hint: 'Al-O結合とSi-O結合の強さから考える',
+            model_answer_html: 'Si-O結合の割合が増えるため耐熱性・疎水性ともに向上する。',
+            key_terms: ['耐熱性向上', '疎水性向上'],
+          },
+          answer: '耐熱性・疎水性ともに向上する',
+          explanation: {
+            core: 'Si-O結合はAl-O結合より強固で極性が低いため、高Si/Al比ほど耐熱・疎水性が高い。',
+            distractor_analysis: '',
+            takeaway: '高Si/Al＝高耐熱・高疎水・酸点数減少（酸強度は上昇）。',
+          },
+          source_page: 'p.17',
+        },
+      ],
+    };
+    extended.source_metrics = computeSourceMetrics(
+      extended.lecture_cards,
+      extended.questions,
+      extended.source_metrics,
+    );
+
+    const parsed = UnitV3Schema.parse(extended);
+    expect(parsed.questions).toHaveLength(7);
+    expect(parsed.questions[6]!.type).toBe('short_recall');
+    expect(parsed.questions[6]!.stimulus?.type).toBe('bar');
+    expect(parsed.lecture_cards[0]!.stimulus?.type).toBe('xy_plot');
+    expect(parsed.lecture_cards[0]!.micro_check?.answer_index).toBe(1);
+  });
+
+  it('migrates real reference/studyshelf-backup-2026-12-20.json losslessly when present', () => {
+    const refPath = path.resolve(process.cwd(), 'reference/studyshelf-backup-2026-12-20.json');
+    if (!fs.existsSync(refPath)) {
+      return;
+    }
+
+    const raw = JSON.parse(fs.readFileSync(refPath, 'utf8'));
+    const migrated = migrateBackupV2ToV3(raw);
+
+    expect(migrated.stats.bookCount).toBe(1);
+    expect(migrated.stats.unitCount).toBe(18);
+    expect(migrated.stats.questionCount).toBe(257);
+    expect(migrated.stats.historyCount).toBe(99);
+    expect(migrated.stats.completedLectureCount).toBe(10);
+    expect(migrated.stats.svgCount).toBeGreaterThan(0);
+    expect(migrated.unmappedHistoryIds).toHaveLength(0);
+
+    for (const card of migrated.reviewCards) {
+      expect(Number.isFinite(card.stability)).toBe(true);
+      expect(Number.isFinite(card.difficulty)).toBe(true);
+      expect(Number.isFinite(card.due)).toBe(true);
+    }
+    const bookScore = migrated.bookScores[0]!;
+    expect(bookScore.bookId).toBe('zeolite_01');
+    expect(bookScore.score).toBe(877);
+    expect(bookScore.tier).toBe('Master');
+  });
+});
+
+// ============================================================================
+// 4. Question Linter, Auto-Fix, Pure-TS Sanitizer & KaTeX Inequality Protection
+// ============================================================================
+
+describe('Question Linter, Auto-Fix, and Pure-TS Sanitizer', () => {
+  it('detects bad questions and one-tap auto-fixes top-references, difficulty_band, and source_metrics', () => {
+    const clean = migrateUnitV2ToV3(buildSampleV2Unit());
+    const badQ1: QuestionV3 = {
+      question_id: 'bad-1',
+      difficulty: 82,
+      difficulty_band: 'basic', // Mismatch! Should be 'advanced'
+      discrimination: 1.0,
+      type: 'single_choice',
+      concept_tag: 'テスト',
+      prompt_html:
+        '上図および上表（図3.2参照・p.45）について、誤っているものではない記述を選べ。未閉鎖数式 $x + y かつ H<sub>2</sub>O と CO<sub>2</sub> と SO<sub>4</sub><sup>2-</sup>',
+      stimulus: null,
+      payload: {
+        choices: [
+          {
+            id: 'A',
+            text_html:
+              'これが唯一の正解であり、他の選択肢に比べて極端に詳しい条件や背景理由まで丁寧に長文で書かれているため長さだけで見抜ける選択肢',
+          },
+          { id: 'B', text_html: '短い誤答1' },
+          { id: 'C', text_html: '短い誤答2' },
+          { id: 'D', text_html: '短い誤答3' },
+        ],
+      },
+      answer: 'A',
+      explanation: {
+        core: '短い', // Missing/too short
+        distractor_analysis: '', // Missing
+        takeaway: '', // Missing
+      },
+    };
+
+    const brokenUnit: UnitV3 = {
+      ...clean,
+      questions: [badQ1],
+      // Deliberately broken source_metrics
+      source_metrics: {
+        ...clean.source_metrics,
+        total_questions: 99,
+      },
+    };
+
+    const report = lintUnit(brokenUnit);
+    const ruleIds = new Set(report.issues.map((i) => i.ruleId));
+
+    expect(ruleIds.has('top_reference_mismatch')).toBe(true);
+    expect(ruleIds.has('difficulty_band_mismatch')).toBe(true);
+    expect(ruleIds.has('source_metrics_mismatch')).toBe(true);
+    expect(ruleIds.has('external_reference')).toBe(true);
+    expect(ruleIds.has('choice_length_bias')).toBe(true);
+    expect(ruleIds.has('double_negation')).toBe(true);
+    expect(ruleIds.has('explanation_missing')).toBe(true);
+    expect(ruleIds.has('unclosed_katex')).toBe(true);
+    expect(ruleIds.has('raw_sub_sup_overuse')).toBe(true);
+    expect(report.score).toBeLessThan(50);
+
+    // One-tap auto-fix
+    const fixRes = autoFixUnit(brokenUnit);
+    expect(fixRes.fixedUnit.questions[0]!.prompt_html).toContain('下図');
+    expect(fixRes.fixedUnit.questions[0]!.prompt_html).toContain('下表');
+    expect(fixRes.fixedUnit.questions[0]!.prompt_html).not.toContain('上図');
+    expect(fixRes.fixedUnit.questions[0]!.prompt_html).not.toContain('上表');
+    expect(fixRes.fixedUnit.questions[0]!.difficulty_band).toBe(computeDifficultyBand(82));
+    expect(fixRes.fixedUnit.source_metrics.total_questions).toBe(1);
+    expect(fixRes.afterReport.score).toBeGreaterThan(fixRes.beforeReport.score);
+    expect(
+      fixRes.afterReport.issues.some(
+        (i) =>
+          i.ruleId === 'top_reference_mismatch' ||
+          i.ruleId === 'difficulty_band_mismatch' ||
+          i.ruleId === 'source_metrics_mismatch',
+      ),
+    ).toBe(false);
+
+    // Unclosed KaTeX detector unit checks
+    expect(hasUnclosedKatex('価格 \\$100 と $x < y$ は正常')).toBe(false);
+    expect(hasUnclosedKatex('未閉鎖 $$a + b')).toBe(true);
+    expect(hasUnclosedKatex('未閉鎖 $a + b')).toBe(true);
+  });
+
+  it('neutralizes 100% of XSS vectors while protecting mathematical inequalities inside KaTeX', () => {
+    const xssPayloads = [
+      '<script>alert(1)</script><p>safe</p>',
+      '<img src=x onerror="alert(1)" /><b>bold</b>',
+      '<div onload="evil()" onclick="hack()">text</div>',
+      '<a href="javascript:alert(1)">click</a>',
+      '<a href="java&#x73;cript:alert(1)">obfuscated</a>',
+      '<iframe src="https://evil.example"></iframe><span>ok</span>',
+      '<p>math $<script>alert(1)</script> x < y$</p>',
+    ];
+
+    for (const payload of xssPayloads) {
+      const cleaned = sanitizeHtmlPreservingMath(payload);
+      expect(cleaned.toLowerCase()).not.toContain('<script');
+      expect(cleaned.toLowerCase()).not.toContain('onerror=');
+      expect(cleaned.toLowerCase()).not.toContain('onload=');
+      expect(cleaned.toLowerCase()).not.toContain('onclick=');
+      expect(cleaned.toLowerCase()).not.toContain('javascript:');
+      expect(cleaned.toLowerCase()).not.toContain('<iframe');
+      expect(cleaned.toLowerCase()).not.toContain('<img');
+    }
+
+    // Mathematical inequalities inside $...$ and $$...$$ survive intact!
+    const mathInput =
+      '<p><mark>重要</mark>: 条件 $x < y > z$ と $$0 < \\alpha < \\beta \\le 1$$ を満たす。<script>steal()</script></p>';
+    const { sanitizedHtml, tokens } = prepareSafeMathHtml(mathInput);
+    expect(tokens).toHaveLength(2);
+    expect(tokens[0]!.expression).toBe('x < y > z');
+    expect(tokens[1]!.expression).toBe('0 < \\alpha < \\beta \\le 1');
+    expect(sanitizedHtml).toContain('<mark>重要</mark>');
+    expect(sanitizedHtml).not.toContain('steal');
+
+    const restored = restoreMathTokens(sanitizedHtml, tokens);
+    expect(restored).toContain('$x < y > z$');
+    expect(restored).toContain('$$0 < \\alpha < \\beta \\le 1$$');
+    expect(restored).not.toContain('<script');
+
+    // Escaped dollar sign is preserved
+    const protectedEsc = protectMathTokens('価格は \\$100 で $a < b$ です');
+    expect(protectedEsc.tokens).toHaveLength(1);
+    expect(protectedEsc.tokens[0]!.expression).toBe('a < b');
+
+    // Safe href gets rel="noopener noreferrer", unsafe href is stripped
+    expect(sanitizeHtml('<a href="https://example.com">link</a>')).toBe(
+      '<a href="https://example.com" rel="noopener noreferrer">link</a>',
+    );
+    expect(sanitizeHtml('<a href="javascript:void(0)">bad</a>')).toBe('<a>bad</a>');
+
+    // SVG sanitizer removes scripts/handlers/foreignObject while keeping valid geometry
+    const dirtySvg =
+      '<svg viewBox="0 0 100 100" onload="alert(1)"><script>evil()</script><foreignObject><div>x</div></foreignObject><circle cx="50" cy="50" r="20" fill="#1D4ED8" onclick="hack()"/></svg>';
+    const cleanSvg = sanitizeSvg(dirtySvg);
+    expect(cleanSvg).toContain('<svg viewBox="0 0 100 100">');
+    expect(cleanSvg).toContain('<circle cx="50" cy="50" r="20" fill="#1D4ED8" />');
+    expect(cleanSvg.toLowerCase()).not.toContain('script');
+    expect(cleanSvg.toLowerCase()).not.toContain('onload');
+    expect(cleanSvg.toLowerCase()).not.toContain('onclick');
+    expect(cleanSvg.toLowerCase()).not.toContain('foreignobject');
+  });
+});

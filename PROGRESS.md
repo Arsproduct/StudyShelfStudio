@@ -21,8 +21,8 @@
 - [x] **Phase 3**: `tests/domain.test.ts` **★品質ゲート1（層1：数理・移行・XSS・リンター実証）合格**
 
 ### 第2部：3-2-1 鉄壁ストレージ ＆ GitHub分割同期（`src/storage/`）
-- [ ] **Phase 4**: `db.ts` (Dexie + persist + 3世代スナップショット), `repository.ts`, `backup.ts` (SHA-256), `sampleBook.ts`
-- [ ] **Phase 5**: `syncEngine.ts`, `syncCrypto.ts`, `githubRepoSync.ts`（ファイル分割同期）, `githubGistSync.ts`, `tests/storage_sync.test.ts`
+- [x] **Phase 4**: `db.ts` (Dexie + `navigator.storage.persist()`監視 + SHA-256付きローカル3世代自動スナップショット), `repository.ts`, `backup.ts` (SHA-256検証付き完全バックアップ・秘密鍵除外・v2.0.0無損失取込), `sampleBook.ts` (KaTeX・全4図表・伏せ字＆ミニ確認・全7形式・リンター100点)
+- [x] **Phase 5**: `syncEngine.ts` (和集合＆FSRS最新優先＆Tombstone競合安全マージ・自動同期スケジューラ), `syncCrypto.ts` (PBKDF2+AES-GCM設定引き継ぎ), `providers/githubRepoSync.ts`（UTF-8 Base64・404/409自動リトライ・Antigravity `git push` 配信対応）, `providers/githubGistSync.ts`（Secret Gist同期・409自動リトライ）, `tests/storage_sync.test.ts` **全合格**
 
 ### 第3部：API不要・高品質チャット＆Antigravity教材ワークフロー（`src/workflow/`）
 - [ ] **Phase 6**: `jsonCleaner.ts`, `repairPrompt.ts`（修正パッチJSON自動差し替え含む）, `unitMerger.ts`, `skillBuilder.ts`（標準1発／分割濃密モード）, `scripts/validate_unit.mjs`, `tests/workflow_linter.test.ts` **★品質ゲート2（層2実証）**
@@ -54,7 +54,8 @@
 - Playwright: CLI `1.66.1`・Chromium (`chromium-1260` + `chromium_headless_shell-1260`) 導入済み（`PW_USE_CHROME=1` で `channel: 'chrome'` フォールバック対応）
 
 ### 品質ゲート2（Phase 5〜6：ストレージ同期＆層2 教材ワークフロー）
-- `tests/storage_sync.test.ts`（SHA-256バックアップ・GitHub分割同期マージ・暗号引き継ぎ・スナップショット復旧）: 未実施
+- `tests/storage_sync.test.ts`（`fake-indexeddb`実Dexieトランザクション・SHA-256バックアップ＆v2.0.0実測データ無損失取込・3世代スナップショット復旧・GitHub分割同期/Gist同期＆409リトライ＆UTF-8 Base64＆秘密鍵非含有・PBKDF2+AES-GCM引き継ぎ・`sampleBook.ts` リンター100点・DAG純粋性検査）: **10/10 全合格（全スイート 23/23 合格・0警告・0エラー）**
+- `npm run build` (`tsc --noEmit && vite build`): **合格（0警告・0エラー / PWA precache 67 entries・1430.51 KiB）**
 - `tests/workflow_linter.test.ts`（クレンジング・自動修復・ピンポイント修正プロンプト＆パッチ自動差し替え・分割結合・CLI検品）: 未実施
 
 ### 品質ゲート3（Phase 12：層3・層4 Visual QA）
@@ -103,5 +104,5 @@
 ---
 
 ## 中断メモ / 次セッション開始点
-- **現在の状態**: **Phase 0〜3 完了（★品質ゲート1 合格・コミット済み）**。`src/domain/` 全7モジュール＋`tests/domain.test.ts`（13/13合格）＋ビルド＆Playwright Chromium導入まで完了。
-- **次にやること**: **Phase 4（`src/storage/db.ts`, `repository.ts`, `backup.ts`, `sampleBook.ts`）** から実装を開始する。
+- **現在の状態**: **Phase 0〜5 完了（`src/domain/`＋`src/storage/` 全モジュール＋`tests/domain.test.ts` 13/13＋`tests/storage_sync.test.ts` 10/10＝計23/23全合格・ビルド0エラー・コミット済み）**。
+- **次にやること**: **Phase 6（`src/workflow/jsonCleaner.ts`, `repairPrompt.ts`, `unitMerger.ts`, `skillBuilder.ts`, `scripts/validate_unit.mjs`, `tests/workflow_linter.test.ts` ★品質ゲート2）** から実装を開始する。

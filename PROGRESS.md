@@ -28,8 +28,8 @@
 - [x] **Phase 6**: `jsonCleaner.ts`, `repairPrompt.ts`（修正パッチJSON自動差し替え含む）, `unitMerger.ts`, `skillBuilder.ts`（標準1発／分割濃密モード）, `scripts/validate_unit.mjs`, `tests/workflow_linter.test.ts` **★品質ゲート2（層2実証）合格**
 
 ### 第4部：商用級 Mobile-First UI/UX（`src/ui/`）
-- [ ] **Phase 7**: `platform/` (Sound/Haptics/TTS), `useAppStore.ts`（揮発UI状態専用）, `ui/components/` (3段階`MathText`・統一`StimulusRenderer`・`TierBadge`・`StreakRing`・`BottomNav`)
-- [ ] **Phase 8**: `HomeScreen.tsx`, `LibraryScreen.tsx`, `BookDetailScreen.tsx`
+- [x] **Phase 7**: `src/index.css` デザインシステム, `platform/` (Sound/Haptics/TTS), `useAppStore.ts`（揮発UI状態専用）, `ui/components/` (3段階`MathText`・統一`StimulusRenderer`＋ライトボックス・`TierBadge`・`StreakRing`・`SyncStatusBadge`・`BottomNav`)
+- [x] **Phase 8**: `HomeScreen.tsx`, `LibraryScreen.tsx`, `BookDetailScreen.tsx`（4構造ロードマップ・透明3指標昇格チェック・IRT-CATパネル）＆ `App.tsx` シェル統合
 - [ ] **Phase 9**: `LectureScreen.tsx`（伏せ字・ミニ確認・TTS・スワイプ）, `QuizScreen.tsx`（全7形式＋シームレス解説シート＋片手FSRS評価）, `ResultScreen.tsx`
 - [ ] **Phase 10**: `ReviewHubScreen.tsx`（リハビリ優先＆セッション上限）, `AnalyticsScreen.tsx`
 - [ ] **Phase 11**: `MaterialWorkflowScreen.tsx`, `ImportConfirmModal.tsx`（パッチ自動差し替え含む）, `QuestionEditorModal.tsx`, `SettingsScreen.tsx`（GitHub分割同期＆暗号引き継ぎ）
@@ -58,6 +58,11 @@
 - `tests/workflow_linter.test.ts`（層2：AI出力クレンジング＆LaTeX未エスケープ修復・1タップ自動修復→残存NGピンポイント修正プロンプト→配列/`{questions}`パッチ自動差し替え再リンター0件合格＆非破壊エラー・3分割濃密結合＆ID重複検知/解決＆再集計・標準1発/分割濃密スキルビルダー＆`schema_v3.json`・`node scripts/validate_unit.mjs` 子プロセス実測 `[PASS]`終了0 / 悪問非ゼロ / `--fix`自動修復保存 / v2.0.0自動移行検品・DAG純粋性検査）: **16/16 全合格（全スイート 39/39 合格・0警告・0エラー / 2.47s）**
 - `npm run typecheck` (`tsc --noEmit`): **合格（0警告・0エラー）**
 - `npm run build` (`tsc --noEmit && vite build`): **合格（0警告・0エラー / 2.78s / PWA precache 67 entries・1430.55 KiB）**
+
+### Phase 7〜8 ビルド＆単体検証実測ログ
+- `npm run typecheck` (`tsc --noEmit`): **合格（0エラー・0警告）**
+- `npm run test` (`vitest run`): **45/45 全合格（0エラー・0警告 / 2.13s）**（既存39テスト＋新規 `tests/ui_platform.test.ts` 6テスト：`MathText` 3段階パイプラインのKaTeX＆不等号＆XSS検証、`sound.ts`/`haptics.ts`/`tts.ts` 非対応環境安全動作、`useAppStore` ルート/履歴/トースト状態遷移）
+- `npm run build` (`tsc --noEmit && vite build`): **合格（0エラー・0警告 / 3.33s / PWA precache 69 entries・2037.71 KiB・KaTeX `.woff2` 同梱）**
 
 ### 品質ゲート3（Phase 12：層3・層4 Visual QA）
 - 層3 レイアウト機械監査（`390x844` / `412x915` / `1280x800`・横はみ出し0・重なり0・44px準拠・エラー0）: 未実施
@@ -105,5 +110,5 @@
 ---
 
 ## 中断メモ / 次セッション開始点
-- **現在の状態**: **Phase 0〜6 完了（`src/domain/`＋`src/storage/`＋`src/workflow/`＋`scripts/validate_unit.mjs` 実装済み、品質ゲート1＆2突破：`tests/domain.test.ts` 13/13＋`tests/storage_sync.test.ts` 10/10＋`tests/workflow_linter.test.ts` 16/16＝計39/39全合格・型チェック/ビルド0エラー・コミット済み）**。
-- **次にやること**: **Phase 7（`src/platform/` Sound/Haptics/TTS、`src/store/useAppStore.ts`、`src/ui/components/` 3段階`MathText`・統一`StimulusRenderer`・`TierBadge`・`StreakRing`・`BottomNav`）** から実装を開始する。
+- **現在の状態**: **Phase 0〜8 完了（`src/domain/`＋`src/storage/`＋`src/workflow/`＋`src/platform/`＋`src/store/useAppStore.ts`＋`src/ui/components/`＋`HomeScreen` / `LibraryScreen` / `BookDetailScreen`＋`App.tsx` シェル統合完了、テスト45/45全合格・型チェック＆PWAビルド0エラー・コミット済み）**。
+- **次にやること**: **Phase 9（`LectureScreen.tsx` [伏せ字マスク・ミニ確認・TTS連続読み上げ・スワイプ]、`QuizScreen.tsx` [全7形式演習＋シームレス解説ボトムシート＋片手FSRS評価]、`ResultScreen.tsx` [祝福演出・XP/ストリーク/スコア推移・弱点一覧]）** の実装を開始する。

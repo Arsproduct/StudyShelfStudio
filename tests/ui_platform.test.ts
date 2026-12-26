@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+import { renderSafeMathHtml } from '../src/ui/components/MathText';
+import {
+  configureSound,
+  playCelebrateSound,
+  playCorrectSound,
+  playFlipSound,
+  playTapSound,
+  playWrongSound,
+} from '../src/platform/sound';
+import {
+  configureHaptics,
+  hapticCelebrate,
+  hapticError,
+  hapticSuccess,
+  hapticTap,
+  hapticWarning,
+  isHapticsSupported,
+} from '../src/platform/haptics';
+import {
+  getTtsState,
+  isTtsSupported,
+  normalizeTtsRate,
+  pauseTts,
+  prepareTtsText,
+  resumeTts,
+  setTtsRate,
+  speakQueue,
+  speakText,
+  stopTts,
+} from '../src/platform/tts';
+import {
+  getTabForRoute,
+  isFullScreenRoute,
+  useAppStore,
+} from '../src/store/useAppStore';
+
+describe('Phase 7: MathText 3-stage pipeline', () => {
+  it('renders KaTeX math with inequalities intact while stripping XSS', () => {
+    const raw =
+      '<p><mark>活性化エネルギー</mark> $E_a$ で $x < y > z$ を満たす。</p><script>alert(1)</script><img src=x onerror="alert(2)">$$\\Delta G^\\circ = -RT\\ln K$$';
+    const html = renderSafeMathHtml(raw);
+
+    expect(html).toContain('<mark>活性化エネルギー</mark>');
+    expect(html).toContain('katex');
+    expect(html).toContain('katex-display');
+    expect(html).not.toContain('<script');
+    expect(html).not.toContain('alert(');
+    expect(html).not.toContain('onerror');
+    expect(html).not.toContain('<img');
+  });
+
+  it('handles malformed KaTeX gracefully without throwing', () => {
+    const html = renderSafeMathHtml('数式 $\\unknowncmd{abc$ テスト');
+    expect(html).toContain('数式');
+    expect(html).toContain('テスト');
+  });
+});
+
+describe('Phase 7: Platform layer safety in headless / Node environments', () => {
+  it('sound.ts never throws when AudioContext is unavailable', () => {
+    configureSound({ enabled: true, volume: 0.7 });
+    expect(() => playCorrectSound()).not.toThrow();
+    expect(() => playWrongSound()).not.toThrow();
+    expect(() => playTapSound()).not.toThrow();
+    expect(() => playFlipSound()).not.toThrow();
+    expect(() => playCelebrateSound()).not.toThrow();
+  });
+
+  it('haptics.ts safely no-ops when navigator.vibrate is unavailable', () => {
+    configureHaptics({ enabled: true });
+    expect(isHapticsSupported()).toBe(false);
+    expect(() => hapticTap()).not.toThrow();
+    expect(() => hapticSuccess()).not.toThrow();
+    expect(() => hapticWarning()).not.toThrow();
+    expect(() => hapticError()).not.toThrow();
+    expect(() => hapticCelebrate()).not.toThrow();
+  });
+
+  it('tts.ts degrades safely and cleans HTML + LaTeX for natural speech', () => {
+    expect(isTtsSupported()).toBe(false);
+    expect(normalizeTtsRate(1.3)).toBe(1.25);
+    expect(normalizeTtsRate(0.5)).toBe(0.8);
+    expect(normalizeTtsRate(2.0)).toBe(1.75);
+    expect(setTtsRate(1.5)).toBe(1.5);
+    expect(getTtsState().rate).toBe(1.5);
+
+    const cleaned = prepareTtsText(
+      '<p><mark>アレニウスの式</mark> $k = A\\exp(-\\frac{E_a}{RT})$ により $\\Delta G^\\circ$ を求める。</p>',
+    );
+    expect(cleaned).toContain('アレニウスの式');
+    expect(cleaned).not.toContain('<p>');
+    expect(cleaned).not.toContain('$');
+    expect(cleaned).toContain('デルタ');
+
+    let errReason = '';
+    expect(speakText('テスト', { onError: (r) => { errReason = r; } })).toBe(false);
+    expect(errReason).toBe('unsupported');
+    expect(speakQueue(['1枚目', '2枚目'])).toBe(false);
+    expect(() => pauseTts()).not.toThrow();
+    expect(() => resumeTts()).not.toThrow();
+    expect(() => stopTts()).not.toThrow();
+  });
+});
+
+describe('Phase 7: useAppStore volatile navigation & toast state', () => {
+  it('tracks tabs, history stack, full-screen routes, and toasts', () => {
+    const store = useAppStore.getState();
+    store.selectTab('home');
+    expect(useAppStore.getState().route).toEqual({ name: 'home' });
+    expect(useAppStore.getState().activeTab).toBe('home');
+
+    store.openBook('sample_kinetics_01');
+    expect(useAppStore.getState().route).toEqual({
+      name: 'book_detail',
+      bookId: 'sample_kinetics_01',
+    });
+    expect(useAppStore.getState().activeTab).toBe('library');
+
+    store.openLecture('sample_kinetics_01', 'sample-ch01-u01');
+    expect(isFullScreenRoute(useAppStore.getState().route)).toBe(true);
+
+    store.goBack();
+    expect(useAppStore.getState().route).toEqual({
+      name: 'book_detail',
+      bookId: 'sample_kinetics_01',
+    });
+
+    store.goBack();
+    expect(useAppStore.getState().route).toEqual({ name: 'home' });
+
+    expect(getTabForRoute({ name: 'workflow', initialTab: 'import' })).toBe('studio');
+    expect(getTabForRoute({ name: 'review' })).toBe('review');
+
+    const toastId = store.pushToast('保存しました', 'success', 0);
+    expect(useAppStore.getState().toasts.some((t) => t.id === toastId)).toBe(true);
+    store.dismissToast(toastId);
+    expect(useAppStore.getState().toasts.some((t) => t.id === toastId)).toBe(false);
+  });
+});

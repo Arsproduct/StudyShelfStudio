@@ -8,13 +8,19 @@
   --color-surface: #FFFFFF;
   --color-elevated: #F8FAFC;
   --color-border: #E2E8F0;
+  --color-border-strong: #CBD5E1;
   --color-ink: #0F172A;
   --color-ink-muted: #475569;
+  --color-ink-subtle: #64748B;
   --color-brand: #1D4ED8;
+  --color-brand-hover: #1E40AF;
   --color-brand-soft: #EFF6FF;
   --color-success: #059669;
+  --color-success-soft: #ECFDF5;
   --color-danger: #E11D48;
+  --color-danger-soft: #FFF1F2;
   --color-warning: #D97706;
+  --color-warning-soft: #FFFBEB;
   --font-sans: "Inter", "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", system-ui, -apple-system, sans-serif;
 }
 
@@ -28,20 +34,208 @@
   --color-surface: #111827;
   --color-elevated: #1E293B;
   --color-border: #1F2937;
+  --color-border-strong: #334155;
   --color-ink: #F8FAFC;
   --color-ink-muted: #94A3B8;
+  --color-ink-subtle: #64748B;
   --color-brand: #3B82F6;
+  --color-brand-hover: #60A5FA;
   --color-brand-soft: #172554;
+  --color-success: #10B981;
+  --color-success-soft: #064E3B;
+  --color-danger: #FB7185;
+  --color-danger-soft: #4C0519;
+  --color-warning: #F59E0B;
+  --color-warning-soft: #451A03;
 }
 
+html,
 body {
   font-family: var(--font-sans);
   background-color: var(--color-bg);
   color: var(--color-ink);
   margin: 0;
   min-height: 100dvh;
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Safe-area spacing helpers */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pb-nav-safe {
+  padding-bottom: calc(5.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 768px) {
+  .pb-nav-safe {
+    padding-bottom: 2.5rem;
+  }
+}
+
+/* Editorial surface shadow */
+.card-editorial {
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px -4px rgba(15, 23, 42, 0.04);
+}
+
+.dark .card-editorial {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 8px 24px -8px rgba(0, 0, 0, 0.35);
+}
+
+/* KaTeX overflow protection (prevents horizontal overflow at 390px) */
+.katex {
+  font-size: 1.03em;
+  max-width: 100%;
+}
+
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+  padding: 0.35rem 0.1rem;
+  margin: 0.6rem 0;
+  -webkit-overflow-scrolling: touch;
+}
+
+.katex-display > .katex {
+  display: inline-block;
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* MathText rendered editorial HTML styling */
+.math-content {
+  overflow-wrap: anywhere;
+  word-break: normal;
+  line-height: 1.72;
+}
+
+.math-content p {
+  margin: 0 0 0.65em 0;
+}
+
+.math-content p:last-child {
+  margin-bottom: 0;
+}
+
+.math-content ul,
+.math-content ol {
+  margin: 0.45em 0 0.65em 1.25em;
+  padding: 0;
+}
+
+.math-content ul {
+  list-style-type: disc;
+}
+
+.math-content ol {
+  list-style-type: decimal;
+}
+
+.math-content li + li {
+  margin-top: 0.25em;
+}
+
+.math-content strong,
+.math-content b {
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.math-content code {
+  font-size: 0.88em;
+  padding: 0.1em 0.35em;
+  border-radius: 0.375rem;
+  background-color: var(--color-elevated);
+  border: 1px solid var(--color-border);
+}
+
+.math-content blockquote {
+  margin: 0.65em 0;
+  padding: 0.5rem 0.85rem;
+  border-left: 3px solid var(--color-brand);
+  background-color: var(--color-brand-soft);
+  border-radius: 0 0.5rem 0.5rem 0;
+}
+
+/* Highlight & Interactive Cloze Mask (<mark>) */
+.math-content mark {
+  background-color: rgba(250, 204, 21, 0.28);
+  color: inherit;
+  padding: 0.08em 0.32em;
+  border-radius: 0.35rem;
+  font-weight: 600;
+}
+
+.dark .math-content mark {
+  background-color: rgba(250, 204, 21, 0.2);
+  color: #FEF08A;
+}
+
+.math-content mark[data-cloze-interactive="true"] {
+  cursor: pointer;
+  user-select: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.65em;
+  padding: 0.06em 0.45em;
+  border-radius: 0.4rem;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease, transform 120ms ease;
+}
+
+.math-content mark[data-cloze-masked="true"] {
+  background-color: var(--color-brand);
+  color: transparent !important;
+  border: 1px solid transparent;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+.math-content mark[data-cloze-masked="true"] * {
+  visibility: hidden;
+}
+
+.math-content mark[data-cloze-masked="true"]::after {
+  content: "タップで表示";
+  color: #FFFFFF;
+  font-size: 0.72em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  margin-left: -100%;
+  width: 100%;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.math-content mark[data-cloze-revealed="true"] {
+  background-color: var(--color-success-soft);
+  color: var(--color-success);
+  border: 1px solid color-mix(in srgb, var(--color-success) 35%, transparent);
+}
+
+/* Subtle horizontal scrollbars for tables and math display blocks */
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+}
+
+.scroll-thin::-webkit-scrollbar {
+  height: 6px;
+  width: 6px;
+}
+
+.scroll-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scroll-thin::-webkit-scrollbar-thumb {
+  background-color: var(--color-border-strong);
+  border-radius: 9999px;
 }

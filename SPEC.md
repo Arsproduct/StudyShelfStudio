@@ -1,0 +1,287 @@
+# SPEC.md — StudyShelf Studio（スタディサプリ型・次世代アダプティブ学習プラットフォーム）設計仕様書 v2.0（確定版）
+
+> **確定履歴**: Pre-Flight 1A（環境実測・レッドチーム監査・既存 v2.0.0 実データ解析）および Pre-Flight 1B（ユーザー希望ヒアリング）を経て、第 1 稿 v1.2 を全項目ブラッシュアップして確定した設計仕様書です。
+
+## 0. プロダクトビジョンと確定設計方針
+従来の単一HTML版（`StudyShelf.html` v2.0.0）の課題をすべて解消し、**スマホ片手操作での圧倒的な学習快感**・**科学的な定着効率（FSRS v5）**・**一から最高品質な教材を量産できるAPI不要ワークフロー**・**データ消失ゼロのGitHub分割同期＆ローカル保護**を商用レベルで統合する **Local-First PWA（GitHub Pages 最適化＋将来の Capacitor 拡張対応）**。
+
+| 領域 | 確定仕様（v2.0） |
+| :--- | :--- |
+| **ビジュアル＆操作感** | **スタディサプリ × Notion × Linear 系**（知的モダン・エディトリアル、4タブ常設ナビ、ライト/ダーク手動＆OS切替、KaTeX数式、構造化チャート、シームレス解説ボトムシート、TTS音声読み上げ、ハプティクス＆Web Audio） |
+| **継続×実力の2軸分離** | ①**努力軸**（デイリーリング・ストリーク＆フリーズ最大2個・XP・単元冠バッジ）＋②**実力軸**（**通常演習で絶対不減の0〜1000スコア**＋統一ティア **`Unranked → Bronze → Silver → Gold → Platinum → Diamond → Master → Grandmaster`** ＋透明な昇格チェックリスト） |
+| **復習エンジン** | **FSRS v5**（19パラメータ完全実装）＋片手テンポ重視の明示評価（中央大ボタン「できた(Good)」／左右「迷った(Hard)」「楽勝(Easy)」／不正解自動「Again」）＋**Anki地獄防止リハビリ優先キュー＆セッション上限** |
+| **API不要 2刀流教材工場** | ①**普段チャット（v3.0.0スキル：標準1発／分割濃密の2モード）**→貼付/ペースト/ファイル読込→内蔵悪問リンター＆自動修復→NG修正プロンプトコピー→**パッチJSON自動差し替え＆即再検品**、②**Antigravityローカル教材工場（`scripts/validate_unit.mjs` CLI＋GitHub `books/` へ `git push` でスマホへ自動配信）** |
+| **3-2-1 データ保護＆同期** | Tier 1: Dexie + `persist()` + ローカル3世代自動スナップショット ／ Tier 2: **GitHub Private Repo（ファイル分割同期）＆ Secret Gist 同期**＋PC→スマホ設定引き継ぎコード/QR ／ Tier 3: SHA-256検証付き完全バックアップ（秘密鍵除外）＋実測済み v2.0.0 無損失インポーター |
+
+---
+
+## 1. 商用グレードUI/UX ＆ 画面アーキテクチャ（4タブ＋フルスクリーン学習）
+
+### 1.1 デザインシステム（`src/index.css` & `src/ui/`）
+- **ビジュアルトーン**: 「知的で洗練されたモダン・エディトリアル（スタディサプリ ENGLISH × Notion × Linear）」
+  - **ライトモード**: スノーグレー背景 `#F5F7FB`・純白カード `#FFFFFF`・繊細ボーダー `#E2E8F0`・コバルトブルー主軸 `#1D4ED8`・エメラルド正答 `#059669`・コーラル誤答 `#E11D48`・アンバー注意 `#D97706`。
+  - **ダークモード**: ディープスレート `#0B1120`・サーフェス `#111827`・エレベート `#1E293B`・Tailwind v4 `@custom-variant dark (&:where(.dark, .dark *));` による **システム追従 / ライト / ダークの完全手動切替**。
+- **タイポグラフィ ＆ 数式**:
+  - 日本語可読性重視（`Inter`, `Noto Sans JP`, `Hiragino Sans`, `Yu Gothic UI`）、数字は `tabular-nums`。
+  - 数式・化学式（`$\text{SiO}_2$`, `$\text{TO}_{4/2}$`, `$\Delta H$` 等）はコア **`katex`** 直接呼び出し＋ローカル `.woff2` フォント同梱で完全オフライン・ネイティブ品質描画。
+  - **3段階安全描画パイプライン（`MathText.tsx`）**: `① $$...$$ / $...$ トークン退避 → ② 純粋TSホワイトリストHTMLサニタイズ → ③ katex.renderToString 復帰`。不等号（`$` 内の `<`, `>`）を壊さず XSS を完全に遮断する。
+- **操作感（Mobile-First）**:
+  - すべての主要タップ領域は **44×44px 以上**、親指ゾーン（画面下部）に主要CTAを固定。
+  - **`motion`（`motion/react`）** による60fpsの自然なバネ物理遷移・正誤フィードバック・ドラッグ展開可能ボトムシート。
+  - `src/platform/` 経由のハプティクス（`navigator.vibrate`）＆ 洗練 Web Audio API サウンド（マリンバ/ベル系、ON/OFF・音量調整可）。
+
+### 1.2 4タブ常設ボトムナビゲーション
+1. **ホーム（Today）**:
+   - **今日のミッションカード**：デイリー目標リング（既定10問・5〜30問で変更可）・連続学習ストリーク炎アイコン＆残りフリーズ数（最大2個）。
+   - **ワンタップ再開ボタン**：「前回の続きから（書籍名・単元名）」を1秒で再開。
+   - **今日のスマート復習カード**：FSRSが算出した「今すぐ復習すべき問題数」＋1セッション（10/20問）即スタートボタン。
+   - **今週の学習アクティビティ（7日間バー）**＆クイックアクセス。
+2. **本棚（Library）**:
+   - 登録書籍のプレミアムカバーカード（テーマカラー・実力スコア 0〜1000・統一ティアエンブレム・進捗バー・最終学習日）。
+   - **書籍詳細＝学習ロードマップ画面**（スタディサプリ型）：
+     - 書籍実力スコア（0〜1000）＆統一ティア（`Unranked`〜`Grandmaster`）・**透明な昇格チェックリスト（次ティアまでの3指標＋プログレスバー）**・**実力判定テスト（IRT-CAT 10/20/30問）**。
+     - 4構造（`flat` / `chapter_only` / `chapter_unit` / `part_chapter_unit`）対応のビジュアル単元ロードマップ（未着手→講義済→演習中→マスター冠の4段階状態）。
+   - 右上「＋教材を追加」から **インポート＆品質検品スタジオ** へ即アクセス。
+3. **復習（Review Hub）**:
+   - **FSRS統合スマート復習**（最優先の「今日の復習キュー」を1タップ開始、1セッション上限設定＆溜まりすぎ時の**リハビリ優先モード**切替可）。
+   - クイックフィルタ：「今日期限（想起率低下）」「直近ミス」「高難度（Lv.75+）」「書籍別」「概念タグ別」。
+   - 各問題カードに **現在の予測記憶率（例：`記憶率 64%`）** と次回予定日を表示（手動リセット／マスター除外も1タップ）。
+4. **分析 ＆ ツール（Analytics / Studio）**:
+   - **学習カレンダーヒートマップ**（GitHub草スタイルで継続を可視化）。
+   - **概念タグ別・書籍別 弱点チャート**（苦手な分野をタップしてそのまま集中演習へ）。
+   - **教材ワークフロー（貼付・分割結合・スキルビルダー・Antigravity工場ガイド）** ＆ **同期・バックアップ・設定** への入口。
+
+### 1.3 アクティブ講義モード（スタディサプリ型「受動→能動」変換）
+- 全講義カードに以下を搭載：
+  - **タップ伏せ字（Cloze Mask）**：重要キーワード（`<mark>` タグまたは `cloze_terms`）をタップでめくる暗記シートモード切替。
+  - **構造化図解＆比較表**：KaTeX数式・構造化チャート（タップ拡大ライトボックス）・比較表を美しく表示。
+  - **カード内ミニ確認（Micro-Check）**：各カード末尾に任意設定の1タップ○×／2択ミニ確認を挟み、能動想起で記憶定着を促進。
+  - **音声読み上げ（TTS・Web Speech API）**：再生/一時停止・速度調整（`0.8x / 1.0x / 1.25x / 1.5x / 1.75x`）・自動次カード読み上げ対応で移動中の耳学習をサポート。
+  - 左右スワイプ・下部親指ボタン・キーボード矢印で軽快に操作可能。
+
+### 1.4 ストレスゼロ高速演習＆シームレス解説体験
+- **全7出題形式を完全実装**：
+  1. `single_choice`（単一選択・4択等）
+  2. `multi_select`（複数選択・選択数明示）
+  3. `true_false`（根拠・訂正付き○×）
+  4. `cloze_choice`（文脈穴埋めタップ `[[1]]` 形式）
+  5. `ordering`（タップ積上げ並び替え）
+  6. `matching`（左右ペア結び）
+  7. `short_recall`（自己採点フラッシュ型：用語・数式・反応式を思い浮かべてめくる上級モード）
+- **図表表示ルール（位置ズレ完全根絶）**：
+  - 必ず `prompt_html`（問題文）が上、`stimulus`（図表）がその下に描画される。
+  - `stimulus` は以下の統一4タイプをサポート（チャットAIの1発合格率を最大化するため簡素かつ表現力豊かに集約）：
+    - `xy_plot`: **統一座標チャート**（`line` / `curve` / `scatter` / `energy_diagram` を共通の軸設定・複数系列 `points`・水平/垂直参照線・テキスト注釈 `annotations` で表現し、アプリが商用レスポンシブSVGで自動描画＋タップ拡大）
+    - `bar`: **構造化棒グラフ**（カテゴリ比較・グループ比較・値ラベル・タップ拡大）
+    - `table`: モバイル最適化比較表（KaTeX対応）
+    - `svg`: サニタイズ済みSVG（既存v2.0.0完全互換＋特殊模式図用）
+- **シームレス解答＆解説フロー（片手テンポ最優先）**：
+  - 解答した瞬間、**問題と選択肢の正誤ハイライトを上部に残したまま、下部から滑らかな「解説ボトムシート（ドラッグで全画面展開可）」がせり上がる**。
+  - 解説シート内には **①結論・根拠（`core`） ②誤答の反証（`distractor_analysis`） ③類題の判断軸（`takeaway`） ④出典ページ（`source_page`）** を整理表示。
+  - 下部アクションバーに **片手テンポ重視の FSRS 明示評価ボタン** を配置（各ボタンにFSRS算出の次回間隔目安を小さく併記）：
+    - **正解時**: 左に控えめな **「迷った (Hard)」**、中央メイン大ボタン **「できた (Good)」**、右に控えめな **「楽勝 (Easy)」**（親指1タップで即次へ進行・誤爆ゼロ）。
+    - **不正解時**: 中央メイン大ボタン **「次へ・再復習 (Again)」** で自動的にFSRS再学習キューへ。
+
+---
+
+## 2. 科学的な学習エンジン（`src/domain/`）
+
+### 2.1 FSRS v5 間隔反復スケジューラ（`src/domain/fsrs.ts`）
+- **FSRS v5（19パラメータ）** を純粋 TypeScript で厳密実装（`State: New / Learning / Review / Relearning`、`Stability S`、`Difficulty D`、`Retrievability R(t, S) = (1 + F * t / S)^C`、目標記憶率デフォルト `0.90`・設定変更可）。
+- **Anki地獄防止（リハビリ優先キュー＆セッション分割）**:
+  - 1セッションの標準上限（既定 `10問` / `20問` 切替可）で心理的負荷を抑える。
+  - 期限到達カードが溜まった場合（例：20問超）、忘却が進みすぎた死蔵カードで詰まらないよう **「リハビリ優先順（予測記憶率 `R` が `0.70〜0.89` の“今救えば戻るカード”優先 → 期限超過順）」** と「記憶率最低順（徹底復習）」を1タップ切替可能。
+- 「苦手問題」と「復習リスト」を統合し、`R < targetRetention`・`lapses >= 1`・`difficulty >= 7.0` を一貫フィルタ管理。
+
+### 2.2 2軸分離「継続 × 実力」モデル（`src/domain/ranking.ts` & `gamification.ts`）
+1. **努力軸（絶対に下がらない・毎日続ける快感）**:
+   - **デイリー目標**：1日あたりの目標問題数（既定10問、5〜30問で変更可）。達成でデイリーリング完成＋祝福演出。
+   - **ストリーク ＆ フリーズ**：連続学習日数を記録。7日継続ごとに「ストリークフリーズ（最大2個保持）」を自動付与し、1日抜けても自動消費してストリークを保護。
+   - **XP ＆ 単元マスタリー冠**：解答・講義完了・コンボ・パーフェクトでXP獲得＆レベルアップ。各単元に `未着手 / 学習中 / クリア（80%+） / マスター冠（全問FSRS定着）` を表示。
+2. **実力軸（通常演習で絶対不減・透明な統一ティア＆1000点スコア）**:
+   - **統一ティア（初回 `Unranked` ＋ 7段階＝計8ステージ）**:
+     - **`Unranked`**（判定待ち）
+     - **`Bronze`**（0〜249pt）
+     - **`Silver`**（250〜399pt）
+     - **`Gold`**（400〜549pt）
+     - **`Platinum`**（550〜699pt）
+     - **`Diamond`**（700〜829pt）
+     - **`Master`**（830〜929pt）
+     - **`Grandmaster`**（930〜1000pt）
+   - **ミスを恐れず挑戦できるスコア設計**:
+     - **通常単元演習・FSRS復習では実力スコアを絶対に下げない**（正解・定着による上昇および単元網羅率・FSRS定着率への貢献のみ反映）。
+     - 実力スコアの本格的な引き上げ・精密測定は **「実力判定テスト（IRT-CAT 適応出題）」** と **単元網羅率・高難度正答率・FSRS定着率** の透明な複合条件で行う（判定テストでも極端な暴落を防ぎつつ、実力上昇を気持ちよく反映）。
+   - **透明な昇格チェックリスト**: 書籍詳細画面に、次ティア昇格に必要な **3条件（例：実力スコア到達・単元網羅率・FSRS定着率/高難度正答率）** をプログレスバー付きで常時可視化。
+
+---
+
+## 3. API完全不要！「高品質チャット ＆ Antigravity 2刀流」教材ワークフロー（`src/workflow/`）
+
+既存教材の品質課題を根本から解決し、**「一から商用クオリティの教材・問題を量産できる」**専用ワークフローをアプリ本体とローカルCLIの両方に統合する。
+
+### 3.1 ルートA：普段のスマホ／PC運用（Gemini チャット高思考モデル＋v3.0.0スキル）
+1. **アプリ内蔵「書籍スキルビルダー v3.0.0」（`skillBuilder.ts`）**:
+   - 5項目（`book_id`, `title`, `short_title`, `theme_color`, `structure_type`）＋**生成モード選択**だけで、v3.0.0 最新スキルプロンプトと `schema_v3.json` を1タップコピー／ダウンロード：
+     - **標準1発モード**: 1回のチャットで講義カード（5〜8枚・伏せ字＆ミニ確認付き）＋厳選良問（10〜12問）を途切れず完結生成。
+     - **分割濃密モード**: 長い章向けに「Part 1: 講義JSON」「Part 2: 基礎〜標準演習JSON」「Part 3: 応用・図表演習JSON」の分割出力を指示し、アプリの分割結合モードで1タップ合体。
+   - **悪問根絶の内部4段階思考プロンプト**:
+     - ①事実・数式・因果抽出 → ②伏せ字(`<mark>`)＆ミニ確認付き講義設計 → ③ブルーム分類法（理解・適用・分析重視、単純丸暗記禁止）＋4パターン誤答作問＋KaTeX数式＋統一チャート(`xy_plot` / `bar` / `table`) → ④自己査読チェック。
+2. **ストレスゼロ取込 ＆ 自動品質ゲート（`ImportConfirmModal.tsx` ＋ `questionLinter.ts`）**:
+   - **3入口入力**: ①「クリップボードから即読み込み」ボタン ②テキスト欄ペースト即自動解析（iOS/Android権限回避） ③`.json` ファイル選択/ドラッグ＆ドロップ。
+   - **自動クレンジング（`jsonCleaner.ts`）**: 前後の解説文・Markdownコード枠・BOM・末尾カンマ・軽微なエスケープ崩れを自動除去。
+   - **内蔵悪問リンター（品質スコア 0〜100点）**:
+     - `上図/上表` 表記ミス（→ **1タップ自動修復**）
+     - `difficulty_band` / `source_metrics` 集計ズレ（→ **1タップ自動修復**）
+     - 外部参照（「図3.2参照」「p.45参照」「本書では」等）
+     - 選択肢文字数の極端な偏り（正解だけ異様に長いネタバレ問題）
+     - 否定表現の二重否定・曖昧語・解説不足（`core` / `distractor_analysis` / `takeaway` 欠落）
+     - 生の `<sub>`/`<sup>` 乱用や未閉鎖 KaTeX 記法の警告
+   - **ピンポイント修正プロンプト ＋ 修正パッチJSON自動差し替え（`repairPrompt.ts`）**:
+     - NG問題が見つかった場合、**「該当 `question_id` とNG理由だけを直させる専用修正プロンプト（修正済み問題配列のみ返却させる）」を1タップコピー**。
+     - チャットが返した修正パッチJSONを同モーダル内の **「修正パッチを貼って自動差し替え」** に貼るだけで、元の単元JSONの該当IDだけを自動上書きマージ→即再リンター実行！
+   - **分割JSON結合（`unitMerger.ts`）** ＆ **取り込み後の問題単体インライン編集（`QuestionEditorModal.tsx`）**。
+
+### 3.2 ルートB：まとめ作り最強「Antigravity ローカル教材工場」（`scripts/validate_unit.mjs`）
+- PCの `incoming_units/` フォルダ（`.gitignore` 除外）に教材ソースを置き、Antigravity に v3.0.0 単元JSONを生成させ、アプリ本体と同一の純粋TSスキーマ・サニタイザ・悪問リンターを実行する **`node scripts/validate_unit.mjs <file.json>`** で警告・悪問 0件まで自律修正。
+- 合格した単元JSONは、アプリへの一括ファイルインポート、または **GitHub 同期リポジトリの `books/<book_id>.json` へ `git push` するだけでスマホPWAへ自動配信**可能！
+
+---
+
+## 4. 絶対にデータが途絶えない「3-2-1 鉄壁バックアップ＆同期」設計（`src/storage/`）
+
+### 4.1 Tier 1：端末ローカル永続化（完全オフライン動作・唯一の正）
+- **Dexie.js（IndexedDB）** に正規化テーブル（`books`, `units`, `reviewCards`, `studyLogs`, `dailyStats`, `snapshots`, `syncMeta`, `settings`）を格納。UIは `dexie-react-hooks` (`useLiveQuery`) でリアクティブ購読し、Zustand との二重管理を排する。
+- 起動時に `navigator.storage.persist()` を自動要求し、ストレージ使用量と永続化ステータスを設定画面に表示。
+- **ローカル3世代自動スナップショット**：セッション完了時または1日1回、整合性チェック済みスナップショットを直近3世代保持し1タップ復元可能。
+
+### 4.2 Tier 2：GitHub 双方向自動同期（サーバー維持費ゼロ・7日失効なし）
+Google Drive OAuth の煩雑なGCP構築・7日失効リスクを排し、最も堅牢で保守ゼロな **GitHub 同期の2モード** を完璧に作り込む：
+1. **GitHub Private Repo 分割同期（最推奨・Antigravity教材自動配信対応）**:
+   - Fine-grained PAT（単一プライベートリポジトリの Contents 読み書き権限のみ）と `owner/repo` を設定。
+   - リポジトリ内を軽量にファイル分割保存：
+     - `manifest.json`（書籍一覧・バージョン・デバイス最終同期時刻）
+     - `books/<book_id>.json`（書籍メタデータ＋全単元JSON。変更時のみ更新。Antigravity教材工場から直接 `git push` してスマホへ配信可能！）
+     - `progress/<device_id>.json`（端末ごとの `reviewCards`, `studyLogs`, `dailyStats`, `completedLectures`, `bookScores` — 超軽量・409競合ゼロ！）
+   - 起動時・セッション完了時・オンライン復帰時に全 `progress/*.json` と `books/*.json` を読み込んで競合安全マージし、自端末の差分のみコミット。
+2. **GitHub Secret Gist 同期（リポジトリ作成すら省きたい場合の超軽量モード）**:
+   - Gist トークンと Gist ID だけで全データを双方向同期。
+- **競合安全マージルール（`syncEngine.ts`）**:
+  - `books` / `units`: `updatedAt` 新規優先＋論理削除（`deletedAt` Tombstone）伝播。
+  - `studyLogs` / `dailyStats`: イベントUUIDベース **和集合マージ**（スマホとPCで別々に解いた履歴が両方残る）。
+  - `reviewCards (FSRS)`: 最新 `lastReviewedAt` 優先、同一時刻なら `reps` が多い方を採用。
+  - `completedLectures`: 最早/最新のタイムスタンプを保持し未完了へ戻さない。
+- **PC→スマホ同期設定引き継ぎ**:
+  - 同期設定（PAT・リポジトリ情報）をユーザー指定の短いパスフレーズで AES-GCM 暗号化した引き継ぎコード（およびQR表示）を生成でき、スマホで長い PAT を手打ちせずに安全設定可能。
+
+### 4.3 Tier 3：完全ポータブルバックアップ ＆ 実測済み v2.0.0 無損失マイグレーション
+- **ワンタップ完全書き出し（`.studyshelf.json`）**：SHA-256チェックサム付き（**GitHub PAT等の秘密情報は厳格に除外**）。スマホ標準のファイル保存／共有から Google Drive や iCloud 等への手動退避も自在。
+- **バックアップリマインダー**：クラウド同期未設定かつ最終エクスポートから7日超で控えめな通知バッジ表示。
+- **既存 v2.0.0 完全インポーター（`v2Migration.ts`）**:
+  - 実ファイル解析済みの `backup_version: "2.0.0"`（`state.books[book_id].units[idx]`, `state.progress.{history, abilities, completedLectures}`）および単元JSON（`schema_version: "2.0.0"`）を 100% 無損失で v3.0.0 へ変換（旧SRS履歴 → FSRS初期 `S/D/reps/due` へ安全変換、`theta` → 1000点スコア＆統一ティアへ変換）。
+
+---
+
+## 5. ディレクトリ構成（完全DAG）
+
+```text
+StudyShelfStudio/
+├── .gitignore                                // node_modules, dist, reference/, incoming_units/, qa_screenshots/ 等
+├── .github/workflows/deploy.yml              // GitHub Pages 自動デプロイ
+├── GEMINI.md                                 // v2.0 確定版
+├── SPEC.md                                   // v2.0 確定版
+├── PROGRESS.md                               // 進捗台帳・品質ゲート記録・凍結契約
+├── package.json
+├── tsconfig.json
+├── vite.config.ts                            // React 19, Tailwind v4, PWA (GitHub Pages base & KaTeX .woff2)
+├── vitest.config.ts
+├── playwright.config.ts
+├── capacitor.config.ts                       // 将来のAndroid APK化用・軽量任意設定
+├── index.html
+├── scripts/
+│   ├── validate_unit.mjs                     // Antigravity/PC用：単元JSONスキーマ＆悪問リンターCLI
+│   └── run_visual_qa.mjs                     // Playwright 3解像度レイアウト監査＋12画面スクショ撮影
+├── src/
+│   ├── main.tsx
+│   ├── App.tsx
+│   ├── index.css                             // Tailwind v4 (@custom-variant dark) + KaTeX + デザインシステム変数
+│   ├── domain/                               // [完全純粋TS・DOM/React非依存]
+│   │   ├── schema.ts                         // v3.0.0 & v2.0.0 Zodスキーマ＋型定義
+│   │   ├── sanitize.ts                       // 純粋TSホワイトリストHTML/SVGサニタイザ＋数式トークン保護
+│   │   ├── questionLinter.ts                 // 悪問検出リンター＆ワンタップ自動修復
+│   │   ├── v2Migration.ts                    // StudyShelf v2.0.0 → v3.0.0 無損失マイグレータ
+│   │   ├── fsrs.ts                           // FSRS v5（19パラメータ）＋リハビリ優先キュー算出
+│   │   ├── ranking.ts                        // Unranked〜Grandmaster統一ティア・1000点スコア（通常不減）・IRT-CAT
+│   │   └── gamification.ts                   // デイリーリング・ストリーク＆フリーズ・XP・単元冠バッジ
+│   ├── storage/                              // [Dexie唯一の正・同期・バックアップ]
+│   │   ├── db.ts                             // Dexie DB定義＋persist要求＋ローカル3世代スナップショット
+│   │   ├── repository.ts                     // トランザクション操作・リアクティブクエリ
+│   │   ├── backup.ts                         // SHA-256検証付き完全エクスポート/インポート（秘密鍵除外）
+│   │   ├── syncEngine.ts                     // 和集合＆Tombstone競合安全マージ・自動同期スケジューラ
+│   │   ├── syncCrypto.ts                     // PC→スマホ設定引き継ぎ用 Web Crypto AES-GCM 暗号化/復号
+│   │   ├── providers/
+│   │   │   ├── githubRepoSync.ts             // GitHub Private Repo ファイル分割同期
+│   │   │   └── githubGistSync.ts             // GitHub Secret Gist 同期
+│   │   └── sampleBook.ts                     // KaTeX数式＋xy_plot/barチャート＋全7形式の商用サンプル書籍
+│   ├── workflow/                             // [API不要：チャット＆Antigravity教材ワークフロー]
+│   │   ├── jsonCleaner.ts                    // AI出力クレンジング
+│   │   ├── repairPrompt.ts                   // ピンポイント修正プロンプト生成＆パッチJSON自動差し替え
+│   │   ├── unitMerger.ts                     // 分割生成JSONの1タップ結合
+│   │   └── skillBuilder.ts                   // v3.0.0 書籍スキルビルダー（標準1発／分割濃密モード）
+│   ├── platform/                             // [PWA / Capacitor 抽象化]
+│   │   ├── sound.ts                          // 洗練Web Audio API サウンドエンジン
+│   │   ├── haptics.ts                        // 振動フィードバック
+│   │   └── tts.ts                            // Web Speech API 音声読み上げ（速度・連続再生）
+│   ├── store/
+│   │   └── useAppStore.ts                    // Zustand（揮発UI状態・現在セッション状態専用）
+│   └── ui/
+│       ├── components/
+│       │   ├── BottomNav.tsx                 // 4タブボトムナビ
+│       │   ├── TierBadge.tsx                 // Unranked〜Grandmaster プレミアムエンブレム
+│       │   ├── MathText.tsx                  // 3段階安全パイプライン（数式退避→サニタイズ→KaTeX）
+│       │   ├── StimulusRenderer.tsx          // xy_plot / bar / table / svg + ライトボックス拡大
+│       │   ├── StreakRing.tsx                // デイリー目標リング＆ストリーク表示
+│       │   └── SyncStatusBadge.tsx           // 同期・保存状態インジケータ
+│       ├── screens/
+│       │   ├── HomeScreen.tsx                // 今日のミッション・再開・スマート復習
+│       │   ├── LibraryScreen.tsx             // 本棚
+│       │   ├── BookDetailScreen.tsx          // ロードマップ・昇格チェック・実力判定テスト
+│       │   ├── LectureScreen.tsx             // アクティブ講義（伏せ字・ミニ確認・TTS・スワイプ）
+│       │   ├── QuizScreen.tsx                // 全7形式演習＋シームレス解説シート＋片手FSRS評価
+│       │   ├── ResultScreen.tsx              // 祝福演出・XP/ストリーク/スコア推移・弱点一覧
+│       │   ├── ReviewHubScreen.tsx           // FSRS統合スマート復習ハブ（リハビリ優先切替）
+│       │   ├── AnalyticsScreen.tsx           // ヒートマップ・概念タグ弱点チャート
+│       │   ├── MaterialWorkflowScreen.tsx    // 貼付/ペースト/ファイル取込・分割結合・スキルビルダー・Antigravity案内
+│       │   └── SettingsScreen.tsx            // GitHub同期・引き継ぎコード・バックアップ・テーマ・書籍/問題管理
+│       └── modals/
+│           ├── ImportConfirmModal.tsx        // 品質スコア・自動修復・修正プロンプトコピー・パッチ自動差し替え
+│           └── QuestionEditorModal.tsx       // 取り込み後の問題文・選択肢・解説インライン編集
+├── tests/
+│   ├── domain.test.ts                        // 層1：FSRS・ランク・ストリーク・リンター・サニタイズ・v2実データ移行
+│   ├── storage_sync.test.ts                  // 層1：SHA-256バックアップ・GitHub分割同期マージ・暗号引き継ぎ・スナップショット
+│   ├── workflow_linter.test.ts               // 層2：クレンジング・自動修復・パッチ自動差し替え・分割結合・CLI検証
+│   └── e2e/
+│       ├── visual_qa.spec.ts                 // 層3・層4：3解像度レイアウト監査＆12画面スクショ撮影
+│       └── full_journey.spec.ts              // 層5：v2移行→講義→7形式演習→オフライン→復元E2E
+└── DEPLOY_AND_USAGE_GUIDE.md                 // GitHub Pages無料公開・スマホPWA導入・GitHub分割同期・Antigravity教材工場ガイド
+```
+
+---
+
+## 6. 全15フェーズ実装ロードマップ（確定版・5層品質ゲート込み）
+
+- **Pre-Flight（Step 1A → 1B）**: 完了（環境実測・設計監査・ユーザー希望反映・確定版 v2.0 初回コミット）。
+- **Phase 0**: Vite（安定ライン）+ React 19 + TypeScript + Tailwind v4 (`@custom-variant dark`) + `motion` + KaTeX + Dexie + Zod + `vite-plugin-pwa` + Vitest + Playwright プロジェクト雛形構築＆初回ビルド確認。
+- **Phase 1**: `domain/schema.ts`, `sanitize.ts`（純粋TS＋数式保護）, `questionLinter.ts`（自動修復含む）, `v2Migration.ts`。
+- **Phase 2**: `domain/fsrs.ts`（FSRS v5＋リハビリ優先）, `ranking.ts`（`Unranked`〜`Grandmaster`・通常不減スコア・IRT-CAT）, `gamification.ts`。
+- **Phase 3（★品質ゲート1：層1ドメイン数理＆移行実証）**: `tests/domain.test.ts` 全合格（FSRS不変条件・v2.0.0実測構造移行・XSS＆数式不等号共存・悪問リンター＆自動修復）。
+- **Phase 4**: `storage/db.ts`, `repository.ts`, `backup.ts`, `sampleBook.ts`。
+- **Phase 5**: `storage/syncEngine.ts`, `syncCrypto.ts`, `providers/githubRepoSync.ts`, `providers/githubGistSync.ts` ＋ `tests/storage_sync.test.ts` 全合格。
+- **Phase 6（★品質ゲート2：層2教材ワークフロー＆CLI検品実証）**: `workflow/jsonCleaner.ts`, `repairPrompt.ts`（パッチ自動差し替え含む）, `unitMerger.ts`, `skillBuilder.ts`, `scripts/validate_unit.mjs` ＋ `tests/workflow_linter.test.ts` 全合格。
+- **Phase 7**: `platform/`（SoundFX・Haptics・TTS）・`store/useAppStore.ts`・`ui/components/`（デザインシステム・3段階 `MathText`・統一 `StimulusRenderer`・`TierBadge`・`StreakRing`・`BottomNav`）。
+- **Phase 8**: `HomeScreen.tsx`, `LibraryScreen.tsx`, `BookDetailScreen.tsx`（スタディサプリ型ロードマップ＆透明昇格チェック）。
+- **Phase 9**: `LectureScreen.tsx`（伏せ字・ミニ確認・TTS・スワイプ）, `QuizScreen.tsx`（全7形式＋シームレス解説ボトムシート＋片手FSRS評価）, `ResultScreen.tsx`。
+- **Phase 10**: `ReviewHubScreen.tsx`（リハビリ優先＆セッション上限）, `AnalyticsScreen.tsx`。
+- **Phase 11**: `MaterialWorkflowScreen.tsx`, `ImportConfirmModal.tsx`（パッチ自動差し替え含む）, `QuestionEditorModal.tsx`, `SettingsScreen.tsx`（GitHub分割同期・設定引き継ぎコード/QR含む）。
+- **Phase 12（★品質ゲート3：層3・層4 Playwright 3解像度レイアウト監査＆12画面視覚ルーブリック監査）**: `tests/e2e/visual_qa.spec.ts` 実行 → Antigravity が全スクショを目視採点（5項目×5点・全項目4点以上・合計21/25点以上・最大3サイクル上限）＆デザイン徹底磨き上げ。
+- **Phase 13（★品質ゲート4：層5 E2E通し＆オフラインPWA＆耐障害実証）**: `tests/e2e/full_journey.spec.ts` 全合格（v2.0.0移行→講義→全7形式演習→リロード永続化→オフライン動作→エクスポート＆消去＆完全復元）。
+- **Phase 14**: GitHub Pages 自動デプロイ設定（`.github/workflows/deploy.yml`）・軽量 `capacitor.config.ts`・`DEPLOY_AND_USAGE_GUIDE.md` 完成・プロダクションビルド最終検証＆最終 `git commit`。

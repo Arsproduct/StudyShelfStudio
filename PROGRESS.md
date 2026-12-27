@@ -1,4 +1,4 @@
-# PROGRESS.md — StudyShelf Studio 進捗台帳 ＆ 5層品質ゲート実測記録（v2.0）
+# PROGRESS.md — StudyShelf Studio 進捗台帳 ＆ 5層品質ゲート実測記録（v3.0）
 
 > **運用ルール**:
 > - 新規セッション開始時は必ず本ファイルを確認し、未完了の最初のフェーズから着手する。
@@ -38,6 +38,19 @@
 - [x] **Phase 12**: `tests/e2e/visual_qa.spec.ts` ＆ `scripts/run_visual_qa.mjs` **★品質ゲート3（層3レイアウト機械監査 81/81 全0違反 ＋ 層4 12画面＋ダーク4画面 視覚ルーブリック 24/25点）合格**
 - [x] **Phase 13**: `tests/e2e/full_journey.spec.ts` ＆ `scripts/run_full_journey.mjs` **★品質ゲート4（層5 E2E・オフラインPWA・データ復元実証）全合格**
 - [x] **Phase 14**: GitHub Pages 自動デプロイ設定（`.github/workflows/deploy.yml`）・軽量 `capacitor.config.ts`・`DEPLOY_AND_USAGE_GUIDE.md`・サブパスPWA＆最終ビルド検証＆最終 `git commit` 完了
+
+### 第6部：v3.0 実用UX刷新 ＆ Antigravity 単一パイプライン統合（Phase 15）
+- [x] **Phase 15（v3.0 確定刷新）**:
+  - **課題1（Antigravity 単一パイプラインへ完全一本化）**: `MaterialWorkflowScreen.tsx` をファイル読込・貼付中心のシンプル「教材を追加」画面へ刷新（重複タブ廃止）。`.gitignore` に `output_units/` を追加し、公式3段階スキル `.agent/skills/create-studyshelf-unit/SKILL.md`（Stage 1 根拠メモ付き作問 → Stage 2 強化版 `validate_unit.mjs` → Stage 3 作問履歴を見ない独立ブラインド解答テスト＆5チェック敵対的査読）を整備。`schema.ts` に `quality_audit`、`questionLinter.ts` に4種の新規悪問検出＆`evaluateQualityAudit`、`validate_unit.mjs` に `--require-audit`、`ImportConfirmModal.tsx` に「独立査読・品質チェック済み（5 / 5 合格）」表示を統合。
+  - **課題2（専用 `GuideScreen` ＆ 3入口導線）**: 5章＋Q&A＋第1章内蔵の1タップコピー可能な Antigravity 定型依頼プロンプトを備えた `GuideScreen.tsx` を実装し、①各画面右上 `?` コンテキスト直行 ②分析タブのカード ③ホーム画面初回案内バナー（閉じる記憶付き）の3入口を配線。
+  - **課題3（設定画面の3カテゴリタブ化＆整理）**: `SettingsScreen.tsx` を「学習・表示／同期・データ／教材管理」の3タブへ刷新し、接続設定と端末ストレージ・技術情報を折りたたみ化、スマホ ⇄ PC 双方向引き継ぎとして自然な日本語へ整理。
+  - **全体横展開（自然な日本語化）**: ホーム・本棚・書籍詳細・復習・分析・演習・リザルト画面から不自然な開発者用語（`IRT-CAT`・`FSRS定着率`・`Tombstone`・`Anki地獄`・英語ラベル等）を一般学習者向け表現へ統一。
+  - **最終検証実測ログ（v3.0）**:
+    - `npm run typecheck`: **0エラー・0警告**
+    - `npm run test`: **62/62 全合格（6ファイル・2.79s・0エラー・0警告）**
+    - `npm run build`: **0エラー・0警告（3.83s・PWA precache 69 entries・2421.27 KiB）**
+    - `npm run test:e2e:qa`: **3解像度（390×844 / 412×915 / 1280×800）× 全90画面チェック全0違反（横はみ出し0 / 重なり0 / BottomNav被り0 / 44px未満0 / 見切れ0 / KaTeXエラー0 / 壊れSVG0 / console.error・pageerror・unhandledrejection各0）** ＋ 実PNG 37枚中主要画面を直接目視し、390pxでの細微な折り返し・ボタン省略5箇所を修正して再撮影＆再目視合格（25/25点相当）
+    - `npm run test:e2e:journey`: **1/1 PASS（27.4s・v2.0.0移行→講義→全7形式演習→リロード→オフラインPWA→SHA-256バックアップ＆全復元・0エラー）**
 
 ---
 
@@ -162,5 +175,5 @@
 ---
 
 ## 中断メモ / 最終完了ステータス
-- **現在の状態**: **全15フェーズ（Pre-Flight 1A〜1B ＋ Phase 0〜14）完全達成・5層品質ゲート全合格（最終 `git commit` 済み）**。
-- **次アクション（ユーザー側運用）**: `DEPLOY_AND_USAGE_GUIDE.md` に従い、GitHub リポジトリへ `git push` → GitHub Pages 公開 → スマホ PWA インストール＆GitHub Private Repo 同期設定を行って運用を開始可能。
+- **現在の状態**: **v3.0 確定刷新（Phase 15）まで全フェーズ完全達成・全5層品質ゲート＆3解像度Visual QA＆フルジャーニーE2E全合格・GitHub Pages 自動公開完了**。
+- **標準教材制作フロー**: `incoming_units/` に資料配置 → 使い方ガイド第1章の定型プロンプトで Antigravity に 3段階制作＆独立ブラインド査読を実行（`output_units/` に保存）→ PC 版アプリ「教材を追加」から取り込み → 設定「同期・データ」で「今すぐ同期」。

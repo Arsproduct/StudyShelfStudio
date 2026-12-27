@@ -32,6 +32,7 @@ import { ReviewHubScreen } from './ui/screens/ReviewHubScreen';
 import { AnalyticsScreen } from './ui/screens/AnalyticsScreen';
 import { MaterialWorkflowScreen } from './ui/screens/MaterialWorkflowScreen';
 import { SettingsScreen } from './ui/screens/SettingsScreen';
+import { GuideScreen } from './ui/screens/GuideScreen';
 import { QuestionEditorModal } from './ui/modals/QuestionEditorModal';
 
 function applyThemeToDocument(theme: AppSettings['theme']): () => void {
@@ -175,9 +176,11 @@ export function App() {
       case 'analytics':
         return <AnalyticsScreen />;
       case 'workflow':
-        return <MaterialWorkflowScreen initialTab={route.initialTab} />;
+        return <MaterialWorkflowScreen />;
       case 'settings':
-        return <SettingsScreen />;
+        return <SettingsScreen initialTab={route.initialTab} />;
+      case 'guide':
+        return <GuideScreen initialChapter={route.chapter} />;
     }
   };
 
@@ -196,10 +199,14 @@ export function App() {
                   : route.name === 'quiz'
                     ? `quiz-${route.mode}-${route.unitId ?? route.bookId ?? 'all'}-${route.questionIds?.join(',') ?? route.targetCount ?? 0}`
                     : route.name === 'workflow'
-                      ? `workflow-${route.initialTab ?? 'import'}`
-                      : route.name === 'studio' || route.name === 'analytics'
-                        ? 'analytics-studio'
-                        : route.name
+                      ? 'workflow-import'
+                      : route.name === 'settings'
+                        ? `settings-${route.initialTab ?? 'default'}`
+                        : route.name === 'guide'
+                          ? `guide-${route.chapter ?? 'materials'}`
+                          : route.name === 'studio' || route.name === 'analytics'
+                            ? 'analytics-studio'
+                            : route.name
             }
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}

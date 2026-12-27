@@ -6,7 +6,11 @@ import type { FsrsRating, StudyLog, TierName } from '../domain/schema';
 
 export type TabId = 'home' | 'library' | 'review' | 'studio';
 
-export type WorkflowTab = 'import' | 'merge' | 'skill' | 'factory';
+export type WorkflowTab = 'import';
+
+export type GuideChapterId = 'materials' | 'study' | 'sync' | 'backup' | 'faq';
+
+export type SettingsTabId = 'learning' | 'sync' | 'materials';
 
 export interface QuizSessionAnswerItem {
   questionId: string;
@@ -59,7 +63,8 @@ export type AppRoute =
   | { name: 'studio' }
   | { name: 'analytics' }
   | { name: 'workflow'; initialTab?: WorkflowTab }
-  | { name: 'settings' };
+  | { name: 'settings'; initialTab?: SettingsTabId }
+  | { name: 'guide'; chapter?: GuideChapterId };
 
 export type ToastTone = 'info' | 'success' | 'warning' | 'danger';
 
@@ -88,6 +93,7 @@ export function getTabForRoute(route: AppRoute): TabId {
     case 'analytics':
     case 'workflow':
     case 'settings':
+    case 'guide':
       return 'studio';
     case 'lecture':
     case 'quiz':
@@ -142,7 +148,8 @@ interface AppUIState {
   openResult: (summary: CompletedSessionSummary) => void;
   openWorkflow: (initialTab?: WorkflowTab) => void;
   openAnalytics: () => void;
-  openSettings: () => void;
+  openSettings: (initialTab?: SettingsTabId) => void;
+  openGuide: (chapter?: GuideChapterId) => void;
 
   // Volatile UI controls
   setOnline: (online: boolean) => void;
@@ -178,7 +185,10 @@ export const useAppStore = create<AppUIState>((set, get) => ({
 
   navigate: (next, options) => {
     const current = get().route;
-    const nextTab = isFullScreenRoute(next) ? get().activeTab : getTabForRoute(next);
+    const nextTab =
+      isFullScreenRoute(next) || next.name === 'guide'
+        ? get().activeTab
+        : getTabForRoute(next);
     const nextHistory = options?.replace
       ? get().history
       : [...get().history, current].slice(-MAX_HISTORY);
@@ -239,7 +249,8 @@ export const useAppStore = create<AppUIState>((set, get) => ({
     } else if (
       current.name === 'analytics' ||
       current.name === 'workflow' ||
-      current.name === 'settings'
+      current.name === 'settings' ||
+      current.name === 'guide'
     ) {
       set({ route: { name: 'studio' }, activeTab: 'studio' });
     } else {
@@ -303,8 +314,12 @@ export const useAppStore = create<AppUIState>((set, get) => ({
     get().navigate({ name: 'analytics' });
   },
 
-  openSettings: () => {
-    get().navigate({ name: 'settings' });
+  openSettings: (initialTab) => {
+    get().navigate({ name: 'settings', initialTab });
+  },
+
+  openGuide: (chapter = 'materials') => {
+    get().navigate({ name: 'guide', chapter });
   },
 
   setOnline: (online) => set({ isOnline: online }),

@@ -10,7 +10,7 @@ import {
   type UnitV2,
   type UnitV3,
 } from '../src/domain/schema';
-import { lintUnit } from '../src/domain/questionLinter';
+import { evaluateQualityAudit, lintUnit } from '../src/domain/questionLinter';
 import { createSampleBookUnits } from '../src/storage/sampleBook';
 import {
   cleanAndParseJson,
@@ -760,6 +760,104 @@ describe('Phase 6.5: scripts/validate_unit.mjs CLI Subprocess Verification', () 
     const verifyRes = runCli([fixableFile]);
     expect(verifyRes.status).toBe(0);
     expect(verifyRes.stdout).toContain('[PASS]');
+  });
+
+  it('enforces Stage 3 independent blind quality_audit when --require-audit is passed and detects enhanced Stage 2 linter rules', () => {
+    const tmpDir = createTempDir('studyshelf-cli-audit-');
+
+    // 1. Clean sample unit HAS valid 5/5 independent_blind quality_audit -> PASS with --require-audit
+    const auditedFile = path.join(tmpDir, 'audited_unit.json');
+    const cleanUnit = buildCleanBaseUnit();
+    fs.writeFileSync(auditedFile, JSON.stringify(cleanUnit, null, 2), 'utf8');
+
+    const auditStatus = evaluateQualityAudit(cleanUnit);
+    expect(auditStatus.present).toBe(true);
+    expect(auditStatus.passedAll5).toBe(true);
+    expect(auditStatus.isIndependentBlind).toBe(true);
+
+    const passRes = runCli([auditedFile, '--require-audit', '--json']);
+    expect(passRes.stderr).toBe('');
+    expect(passRes.status).toBe(0);
+    const passReport = JSON.parse(passRes.stdout) as {
+      ok: boolean;
+      qualityAudit: { present: boolean; passedAll5: boolean; isIndependentBlind: boolean };
+    };
+    expect(passReport.ok).toBe(true);
+    expect(passReport.qualityAudit.present).toBe(true);
+    expect(passReport.qualityAudit.passedAll5).toBe(true);
+    expect(passReport.qualityAudit.isIndependentBlind).toBe(true);
+
+    // 2. Unit WITHOUT quality_audit -> PASS normally, FAIL with --require-audit
+    const noAuditUnit = buildCleanBaseUnit();
+    delete noAuditUnit.quality_audit;
+    const noAuditFile = path.join(tmpDir, 'no_audit_unit.json');
+    fs.writeFileSync(noAuditFile, JSON.stringify(noAuditUnit, null, 2), 'utf8');
+
+    expect(runCli([noAuditFile]).status).toBe(0);
+    const failNoAudit = runCli([noAuditFile, '--require-audit', '--json']);
+    expect(failNoAudit.status).not.toBe(0);
+    const noAuditReport = JSON.parse(failNoAudit.stdout) as {
+      ok: boolean;
+      issues: Array<{ ruleId: string }>;
+    };
+    expect(noAuditReport.ok).toBe(false);
+    expect(noAuditReport.issues.some((i) => i.ruleId === 'quality_audit_required')).toBe(true);
+
+    // 3. Unit with self_review or incomplete checks -> FAIL with --require-audit (and incomplete fails standard lint)
+    const selfReviewUnit = buildCleanBaseUnit();
+    selfReviewUnit.quality_audit = {
+      protocol_version: '3.0.0',
+      audited_at: '2026-12-27T12:00:00+09:00',
+      auditor_mode: 'self_review',
+      checks: {
+        blind_solve_passed: false,
+        source_fact_verified: true,
+        premise_attack_passed: true,
+        cognitive_level_passed: true,
+        difficulty_calibrated: true,
+      },
+      summary: '自己チェックのみ実施。',
+    };
+    const lintSelf = lintUnit(selfReviewUnit);
+    expect(lintSelf.issues.some((i) => i.ruleId === 'quality_audit_incomplete')).toBe(true);
+
+    // 4. Enhanced Stage 2 linter rules: duplicate choices, missing stimulus ref, absolute word tell, prompt answer leak
+    const enhancedBadUnit = buildCleanBaseUnit();
+    enhancedBadUnit.questions[0] = {
+      question_id: 'enh-q01',
+      difficulty: 50,
+      difficulty_band: 'standard',
+      discrimination: 1.0,
+      type: 'single_choice',
+      concept_tag: '強化テスト',
+      prompt_html:
+        '下図をもとに、活性化エネルギーが低下して反応速度定数が増大する現象について選べ。',
+      stimulus: null, // missing_stimulus_for_ref!
+      payload: {
+        choices: [
+          {
+            id: 'A',
+            text_html: '活性化エネルギーが低下して反応速度定数が増大する', // prompt_answer_leak!
+          },
+          { id: 'B', text_html: '絶対に起こらない現象であり例外なくすべて静止する' }, // absolute_word_tell 1
+          { id: 'C', text_html: '絶対に変わらない定数であり例外なくすべて不変である' }, // absolute_word_tell 2
+          { id: 'D', text_html: '絶対に変わらない定数であり例外なくすべて不変である' }, // choice_duplicate_text!
+        ],
+      },
+      answer: 'A',
+      explanation: {
+        core: '触媒は活性化エネルギーを下げて反応速度定数を増大させる。',
+        distractor_analysis: 'B・C・Dは極端な断定であり誤り。',
+        takeaway: '触媒は反応経路を変えて活性化エネルギーを低下させる。',
+      },
+      source_page: '10',
+    };
+    const enhancedReport = lintUnit(enhancedBadUnit);
+    const rules = new Set(enhancedReport.issues.map((i) => i.ruleId));
+    expect(rules.has('missing_stimulus_for_ref')).toBe(true);
+    expect(rules.has('choice_duplicate_text')).toBe(true);
+    expect(rules.has('absolute_word_tell')).toBe(true);
+    expect(rules.has('prompt_answer_leak')).toBe(true);
   });
 
   it('auto-migrates and validates clean v2.0.0 unit JSON via CLI', () => {

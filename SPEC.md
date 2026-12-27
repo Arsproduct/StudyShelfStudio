@@ -1,17 +1,18 @@
-# SPEC.md — StudyShelf Studio（スタディサプリ型・次世代アダプティブ学習プラットフォーム）設計仕様書 v2.0（確定版）
+# SPEC.md — StudyShelf Studio（スタディサプリ型・次世代アダプティブ学習プラットフォーム）設計仕様書 v3.0（確定版）
 
-> **確定履歴**: Pre-Flight 1A（環境実測・レッドチーム監査・既存 v2.0.0 実データ解析）および Pre-Flight 1B（ユーザー希望ヒアリング）を経て、第 1 稿 v1.2 を全項目ブラッシュアップして確定した設計仕様書です。
+> **確定履歴**: Pre-Flight 1A〜1B（v2.0 確定）および Phase 0〜14 完了後の実運用レビューを経て、**①Antigravity 単一パイプライン＋独立・敵対的査読（Stage 1〜3）への一本化**、**②専用 `GuideScreen`（5章＋Q&A＋定型依頼プロンプト）＆3入口導線**、**③設定画面の3カテゴリタブ化＆折りたたみ整理**、**④アプリ全体の自然な日本語統一**を反映した v3.0 確定仕様書です。
 
 ## 0. プロダクトビジョンと確定設計方針
-従来の単一HTML版（`StudyShelf.html` v2.0.0）の課題をすべて解消し、**スマホ片手操作での圧倒的な学習快感**・**科学的な定着効率（FSRS v5）**・**一から最高品質な教材を量産できるAPI不要ワークフロー**・**データ消失ゼロのGitHub分割同期＆ローカル保護**を商用レベルで統合する **Local-First PWA（GitHub Pages 最適化＋将来の Capacitor 拡張対応）**。
+従来の単一HTML版（`StudyShelf.html` v2.0.0）の課題をすべて解消し、**スマホ片手操作での圧倒的な学習快感**・**科学的な定着効率（FSRS v5）**・**Antigravity の3段階独立査読パイプラインで商用試験品質の教材を安全に量産できるワークフロー**・**データ消失ゼロのGitHub分割同期＆ローカル保護**を商用レベルで統合する **Local-First PWA（GitHub Pages 最適化＋将来の Capacitor 拡張対応）**。
 
-| 領域 | 確定仕様（v2.0） |
+| 領域 | 確定仕様（v3.0） |
 | :--- | :--- |
-| **ビジュアル＆操作感** | **スタディサプリ × Notion × Linear 系**（知的モダン・エディトリアル、4タブ常設ナビ、ライト/ダーク手動＆OS切替、KaTeX数式、構造化チャート、シームレス解説ボトムシート、TTS音声読み上げ、ハプティクス＆Web Audio） |
-| **継続×実力の2軸分離** | ①**努力軸**（デイリーリング・ストリーク＆フリーズ最大2個・XP・単元冠バッジ）＋②**実力軸**（**通常演習で絶対不減の0〜1000スコア**＋統一ティア **`Unranked → Bronze → Silver → Gold → Platinum → Diamond → Master → Grandmaster`** ＋透明な昇格チェックリスト） |
-| **復習エンジン** | **FSRS v5**（19パラメータ完全実装）＋片手テンポ重視の明示評価（中央大ボタン「できた(Good)」／左右「迷った(Hard)」「楽勝(Easy)」／不正解自動「Again」）＋**Anki地獄防止リハビリ優先キュー＆セッション上限** |
-| **API不要 2刀流教材工場** | ①**普段チャット（v3.0.0スキル：標準1発／分割濃密の2モード）**→貼付/ペースト/ファイル読込→内蔵悪問リンター＆自動修復→NG修正プロンプトコピー→**パッチJSON自動差し替え＆即再検品**、②**Antigravityローカル教材工場（`scripts/validate_unit.mjs` CLI＋GitHub `books/` へ `git push` でスマホへ自動配信）** |
-| **3-2-1 データ保護＆同期** | Tier 1: Dexie + `persist()` + ローカル3世代自動スナップショット ／ Tier 2: **GitHub Private Repo（ファイル分割同期）＆ Secret Gist 同期**＋PC→スマホ設定引き継ぎコード/QR ／ Tier 3: SHA-256検証付き完全バックアップ（秘密鍵除外）＋実測済み v2.0.0 無損失インポーター |
+| **ビジュアル＆操作感** | **スタディサプリ × Notion × Linear 系**（知的モダン・エディトリアル、4タブ常設ナビ、ライト/ダーク手動＆OS切替、KaTeX数式、構造化チャート、シームレス解説ボトムシート、TTS音声読み上げ、ハプティクス＆効果音、一般学習者向けの自然な日本語UI） |
+| **継続×実力の2軸分離** | ①**努力軸**（デイリーリング・ストリーク＆フリーズ最大2個・XP・単元冠バッジ）＋②**実力軸**（**通常演習で絶対不減の0〜1000スコア**＋統一ティア **`Unranked → Bronze → Silver → Gold → Platinum → Diamond → Master → Grandmaster`** ＋透明な昇格チェックリスト＋実力判定テスト） |
+| **復習エンジン** | **FSRS v5**（19パラメータ完全実装）＋片手テンポ重視の明示評価（中央大ボタン「できた」／左右「迷った」「楽勝」／不正解自動「次へ・再復習」）＋**リハビリ優先キュー＆セッション上限** |
+| **Antigravity 単一教材工場** | **公式スキル `.agent/skills/create-studyshelf-unit/SKILL.md`** による3段階プロトコル（Stage 1 根拠メモ付き作問 → Stage 2 強化版 `validate_unit.mjs` 0件合格 → Stage 3 作問履歴を見ない独立ブラインド解答テスト＆5チェック敵対的査読→`quality_audit`記録→`--require-audit`合格）。アプリ側「教材を追加」画面はファイル読込＆貼付に一本化し、取り込み時に「独立査読・品質チェック済み（5/5）」を表示 |
+| **アプリ内ガイド＆整理された設定** | **専用 `GuideScreen`（5章＋Q&A＋第1章に1タップコピー可能なAntigravity定型依頼プロンプト内蔵）** を3入口（各画面右上`?`・分析タブのカード・ホーム初回案内バナー）から即表示。**設定画面は3カテゴリタブ（学習・表示／同期・データ／教材管理）**＋接続設定＆技術詳細の折りたたみ＋**スマホ⇄PC双方向引き継ぎ** |
+| **3-2-1 データ保護＆同期** | Tier 1: Dexie + `persist()` + ローカル3世代自動スナップショット ／ Tier 2: **GitHub Private Repo（ファイル分割同期）＆ Secret Gist 同期**＋スマホ⇄PC双方向暗号引き継ぎコード/オフラインQR ／ Tier 3: SHA-256検証付き完全バックアップ（秘密鍵除外）＋実測済み v2.0.0 無損失インポーター。`incoming_units/`・`output_units/`・`reference/` は `.gitignore` で公開リポジトリ誤混入を完全防止 |
 
 ---
 
@@ -47,9 +48,17 @@
    - クイックフィルタ：「今日期限（想起率低下）」「直近ミス」「高難度（Lv.75+）」「書籍別」「概念タグ別」。
    - 各問題カードに **現在の予測記憶率（例：`記憶率 64%`）** と次回予定日を表示（手動リセット／マスター除外も1タップ）。
 4. **分析 ＆ ツール（Analytics / Studio）**:
+   - **3つのクイックアクセスカード**：「教材を追加」「設定・同期」「使い方ガイド」。
    - **学習カレンダーヒートマップ**（GitHub草スタイルで継続を可視化）。
    - **概念タグ別・書籍別 弱点チャート**（苦手な分野をタップしてそのまま集中演習へ）。
-   - **教材ワークフロー（貼付・分割結合・スキルビルダー・Antigravity工場ガイド）** ＆ **同期・バックアップ・設定** への入口。
+5. **専用 使い方ガイド画面（`GuideScreen`）**:
+   - **5章構成**（第1章：教材の作り方・入れ方／第2章：毎日の学習・復習のコツ／第3章：PC ⇄ スマホの同期と引き継ぎ／第4章：データを守るバックアップと復元／第5章：よくある質問 Q&A）。
+   - **第1章内蔵の定型依頼プロンプト**：書籍名・単元・問題数を任意調整でき、1タップコピーでそのまま Antigravity へ教材制作＆独立査読を依頼可能。
+   - **3入口導線**：①各画面右上の `?` ボタン（コンテキスト直行） ②分析タブの「使い方ガイド」カード ③ホーム画面の初回案内バナー（閉じる記憶付き）。
+6. **設定画面（`SettingsScreen`・3カテゴリタブ）**:
+   - **学習・表示タブ**：外観テーマ・効果音・振動・読み上げ速度・1日の目標問題数・復習の目標定着率。
+   - **同期・データタブ**：クラウド同期サマリー＆「今すぐ同期」＋**接続設定の折りたたみ**、**スマホ ⇄ PC 双方向引き継ぎ（暗号コード＆オフラインQR）**、完全バックアップ書き出し・復元＆直近3回分自動保存履歴、**端末ストレージ・技術情報の折りたたみ**。
+   - **教材管理タブ**：教材追加ショートカット・登録教材のタイトル/略称/テーマカラー編集・論理削除。
 
 ### 1.3 アクティブ講義モード（スタディサプリ型「受動→能動」変換）
 - 全講義カードに以下を搭載：
@@ -115,35 +124,21 @@
 
 ---
 
-## 3. API完全不要！「高品質チャット ＆ Antigravity 2刀流」教材ワークフロー（`src/workflow/`）
+## 3. Antigravity 単一パイプライン ＆ 独立・敵対的査読プロトコル（`src/workflow/` & `.agent/skills/`）
 
-既存教材の品質課題を根本から解決し、**「一から商用クオリティの教材・問題を量産できる」**専用ワークフローをアプリ本体とローカルCLIの両方に統合する。
+アプリ側の操作をシンプルにしつつ、教材品質を商用試験レベルへ引き上げるため、**教材制作は Antigravity の公式単一パイプラインへ一本化**し、アプリ側は **「ファイル読み込み＆テキスト貼り付け・品質チェック確認」** に特化する。
 
-### 3.1 ルートA：普段のスマホ／PC運用（Gemini チャット高思考モデル＋v3.0.0スキル）
-1. **アプリ内蔵「書籍スキルビルダー v3.0.0」（`skillBuilder.ts`）**:
-   - 5項目（`book_id`, `title`, `short_title`, `theme_color`, `structure_type`）＋**生成モード選択**だけで、v3.0.0 最新スキルプロンプトと `schema_v3.json` を1タップコピー／ダウンロード：
-     - **標準1発モード**: 1回のチャットで講義カード（5〜8枚・伏せ字＆ミニ確認付き）＋厳選良問（10〜12問）を途切れず完結生成。
-     - **分割濃密モード**: 長い章向けに「Part 1: 講義JSON」「Part 2: 基礎〜標準演習JSON」「Part 3: 応用・図表演習JSON」の分割出力を指示し、アプリの分割結合モードで1タップ合体。
-   - **悪問根絶の内部4段階思考プロンプト**:
-     - ①事実・数式・因果抽出 → ②伏せ字(`<mark>`)＆ミニ確認付き講義設計 → ③ブルーム分類法（理解・適用・分析重視、単純丸暗記禁止）＋4パターン誤答作問＋KaTeX数式＋統一チャート(`xy_plot` / `bar` / `table`) → ④自己査読チェック。
-2. **ストレスゼロ取込 ＆ 自動品質ゲート（`ImportConfirmModal.tsx` ＋ `questionLinter.ts`）**:
-   - **3入口入力**: ①「クリップボードから即読み込み」ボタン ②テキスト欄ペースト即自動解析（iOS/Android権限回避） ③`.json` ファイル選択/ドラッグ＆ドロップ。
-   - **自動クレンジング（`jsonCleaner.ts`）**: 前後の解説文・Markdownコード枠・BOM・末尾カンマ・軽微なエスケープ崩れを自動除去。
-   - **内蔵悪問リンター（品質スコア 0〜100点）**:
-     - `上図/上表` 表記ミス（→ **1タップ自動修復**）
-     - `difficulty_band`（基準閾値: `0〜39 = basic` / `40〜70 = standard` / `71〜100 = advanced`、実測v2データと完全一致）および `source_metrics` 集計ズレ（→ **1タップ自動修復**）
-     - 外部参照（「図3.2参照」「p.45参照」「本書では」等）
-     - 選択肢文字数の極端な偏り（正解だけ異様に長いネタバレ問題）
-     - 否定表現の二重否定・曖昧語・解説不足（`core` / `distractor_analysis` / `takeaway` 欠落）
-     - 生の `<sub>`/`<sup>` 乱用や未閉鎖 KaTeX 記法の警告
-   - **ピンポイント修正プロンプト ＋ 修正パッチJSON自動差し替え（`repairPrompt.ts`）**:
-     - NG問題が見つかった場合、**「該当 `question_id` とNG理由だけを直させる専用修正プロンプト（修正済み問題配列のみ返却させる）」を1タップコピー**。
-     - チャットが返した修正パッチJSONを同モーダル内の **「修正パッチを貼って自動差し替え」** に貼るだけで、元の単元JSONの該当IDだけを自動上書きマージ→即再リンター実行！
-   - **分割JSON結合（`unitMerger.ts`）** ＆ **取り込み後の問題単体インライン編集（`QuestionEditorModal.tsx`）**。
-
-### 3.2 ルートB：まとめ作り最強「Antigravity ローカル教材工場」（`scripts/validate_unit.mjs`）
-- PCの `incoming_units/` フォルダ（`.gitignore` 除外）に教材ソースを置き、Antigravity に v3.0.0 単元JSONを生成させ、アプリ本体と同一の純粋TSスキーマ・サニタイザ・悪問リンターを実行する **`node scripts/validate_unit.mjs <file.json>`** で警告・悪問 0件まで自律修正。
-- 合格した単元JSONは、アプリへの一括ファイルインポート、または **GitHub 同期リポジトリの `books/<book_id>.json` へ `git push` するだけでスマホPWAへ自動配信**可能！
+### 3.1 標準・安全な教材制作＆配信フロー（公開リポジトリ誤混入ゼロ）
+1. **作業フォルダの厳格隔離（`.gitignore`）**:
+   - `incoming_units/`（教科書画像・PDF・メモ）および `output_units/`（完成単元 JSON）・`reference/` はすべて `.gitignore` で除外し、公開リポジトリ（`StudyShelfStudio`）へ絶対に追跡・push されないようにする。
+2. **公式3段階プロトコル（`.agent/skills/create-studyshelf-unit/SKILL.md`）**:
+   - **Stage 1（根拠メモ付き講義・作問）**: `incoming_units/` の資料から事実・数式・単位・前提条件を抽出し、KaTeX・伏せ字(`<mark>` / `cloze_terms`)・ミニ確認・統一図表（`xy_plot` / `bar` / `table` / `svg`）・3層解説付き v3.0.0 JSON を `output_units/` に生成。
+   - **Stage 2（強化版機械検品）**: `node scripts/validate_unit.mjs output_units/<file>.json` を実行し、全ルール（`top_reference_mismatch`・`difficulty_band_mismatch`・`source_metrics_mismatch`・`external_reference`・`choice_length_bias`・`double_negation`・`explanation_missing`・`unclosed_katex`・`answer_integrity`・`duplicate_question_id`・**`choice_duplicate_text`・`missing_stimulus_for_ref`・`absolute_word_tell`・`prompt_answer_leak`**・XSSサニタイズ）でエラー0・警告0・100点合格を達成。
+   - **Stage 3（独立・敵対的査読 — 形骸化防止）**: 作問履歴を見ない独立コンテキストで **5チェック**（①`blind_solve_passed`: 正答・解説を見ないブラインド解答テスト、②`source_fact_verified`: 元ソース事実・数式照合、③`premise_attack_passed`: 前提条件・例外攻撃、④`cognitive_level_passed`: 認知レベル審査、⑤`difficulty_calibrated`: 難易度・誤答バランス校正）を実施。不合格があれば修正→Stage 2再実行→再査読を行い、全5チェック合格後に `quality_audit`（`auditor_mode: "independent_blind"`, `audited_at`, `checks`, `blind_solve_accuracy`, `summary`）を記録し、**`node scripts/validate_unit.mjs output_units/<file>.json --require-audit`** で `[PASS]` を確認して完了。
+3. **アプリ取込 ＆ スマホ配信**:
+   - PC 版アプリの **「教材を追加」** 画面（`MaterialWorkflowScreen.tsx`）から `output_units/` の JSON をファイル選択／ドラッグ＆ドロップ（または貼付）で取り込む。
+   - 取り込み確認モーダル（`ImportConfirmModal.tsx`）に **「独立査読・品質チェック済み（5 / 5 合格）」** バッジと5項目詳細を表示（未修復の指摘がある場合は1タップ自動修復・修正プロンプト＆パッチ自動差し替えも利用可能）。
+   - 取り込み後、設定画面で **「今すぐ同期」** を押すだけで非公開リポジトリ経由でスマホへ安全に反映される。
 
 ---
 
@@ -185,10 +180,12 @@ Google Drive OAuth の煩雑なGCP構築・7日失効リスクを排し、最も
 
 ```text
 StudyShelfStudio/
-├── .gitignore                                // node_modules, dist, reference/, incoming_units/, qa_screenshots/ 等
+├── .gitignore                                // node_modules, dist, reference/, incoming_units/, output_units/, qa_screenshots/ 等
+├── .agent/skills/create-studyshelf-unit/
+│   └── SKILL.md                              // 公式 3段階教材制作・独立ブラインド査読プロトコル
 ├── .github/workflows/deploy.yml              // GitHub Pages 自動デプロイ
 ├── GEMINI.md                                 // v2.0 確定版
-├── SPEC.md                                   // v2.0 確定版
+├── SPEC.md                                   // v3.0 確定版
 ├── PROGRESS.md                               // 進捗台帳・品質ゲート記録・凍結契約
 ├── package.json
 ├── tsconfig.json
@@ -250,8 +247,9 @@ StudyShelfStudio/
 │       │   ├── ResultScreen.tsx              // 祝福演出・XP/ストリーク/スコア推移・弱点一覧
 │       │   ├── ReviewHubScreen.tsx           // FSRS統合スマート復習ハブ（リハビリ優先切替）
 │       │   ├── AnalyticsScreen.tsx           // ヒートマップ・概念タグ弱点チャート
-│       │   ├── MaterialWorkflowScreen.tsx    // 貼付/ペースト/ファイル取込・分割結合・スキルビルダー・Antigravity案内
-│       │   └── SettingsScreen.tsx            // GitHub同期・引き継ぎコード・バックアップ・テーマ・書籍/問題管理
+│       │   ├── MaterialWorkflowScreen.tsx    // 単一パイプライン「教材を追加」（ファイル読込・貼付）
+│       │   ├── GuideScreen.tsx               // 専用 使い方ガイド（5章＋Q&A＋Antigravity定型プロンプト）
+│       │   └── SettingsScreen.tsx            // 3カテゴリタブ（学習・表示／同期・データ／教材管理）＋折りたたみ整理
 │       └── modals/
 │           ├── ImportConfirmModal.tsx        // 品質スコア・自動修復・修正プロンプトコピー・パッチ自動差し替え
 │           └── QuestionEditorModal.tsx       // 取り込み後の問題文・選択肢・解説インライン編集

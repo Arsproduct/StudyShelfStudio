@@ -415,6 +415,25 @@ export const UnitV2Schema = z.object({
 });
 export type UnitV2 = z.infer<typeof UnitV2Schema>;
 
+export const QualityAuditChecksSchema = z.object({
+  blind_solve_passed: z.boolean(),
+  source_fact_verified: z.boolean(),
+  premise_attack_passed: z.boolean(),
+  cognitive_level_passed: z.boolean(),
+  difficulty_calibrated: z.boolean(),
+});
+export type QualityAuditChecks = z.infer<typeof QualityAuditChecksSchema>;
+
+export const QualityAuditSchema = z.object({
+  protocol_version: z.string().min(1).default('3.0.0'),
+  audited_at: z.string().min(1),
+  auditor_mode: z.enum(['independent_blind', 'self_review']).default('independent_blind'),
+  checks: QualityAuditChecksSchema,
+  blind_solve_accuracy: z.number().min(0).max(100).optional(),
+  summary: z.string().min(1),
+});
+export type QualityAudit = z.infer<typeof QualityAuditSchema>;
+
 export const UnitV3Schema = z.object({
   schema_version: z.literal('3.0.0'),
   book: BookMetaSchema,
@@ -424,6 +443,7 @@ export const UnitV3Schema = z.object({
   source_metrics: SourceMetricsSchema,
   lecture_cards: z.array(LectureCardV3Schema).default([]),
   questions: z.array(QuestionV3Schema).default([]),
+  quality_audit: QualityAuditSchema.nullable().optional(),
 });
 export type UnitV3 = z.infer<typeof UnitV3Schema>;
 

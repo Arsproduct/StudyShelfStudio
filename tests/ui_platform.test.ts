@@ -130,7 +130,16 @@ describe('Phase 7: useAppStore volatile navigation & toast state', () => {
     expect(useAppStore.getState().route).toEqual({ name: 'home' });
 
     expect(getTabForRoute({ name: 'workflow', initialTab: 'import' })).toBe('studio');
+    expect(getTabForRoute({ name: 'guide', chapter: 'materials' })).toBe('studio');
+    expect(getTabForRoute({ name: 'settings', initialTab: 'sync' })).toBe('studio');
     expect(getTabForRoute({ name: 'review' })).toBe('review');
+
+    store.openGuide('sync');
+    expect(useAppStore.getState().route).toEqual({ name: 'guide', chapter: 'sync' });
+    store.openSettings('materials');
+    expect(useAppStore.getState().route).toEqual({ name: 'settings', initialTab: 'materials' });
+    store.goBack();
+    expect(useAppStore.getState().route).toEqual({ name: 'guide', chapter: 'sync' });
 
     const toastId = store.pushToast('保存しました', 'success', 0);
     expect(useAppStore.getState().toasts.some((t) => t.id === toastId)).toBe(true);

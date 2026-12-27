@@ -12,9 +12,10 @@ playwright-report/
 test-results/
 coverage/
 
-# Personal reference data & local incoming material workspace
+# Personal reference data & local material factory workspace (NEVER commit or push)
 reference/
 incoming_units/
+output_units/
 
 # Logs & OS files
 *.log

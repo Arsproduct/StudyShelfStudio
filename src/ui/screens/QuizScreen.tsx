@@ -300,7 +300,7 @@ export function QuizScreen({
             effectiveTarget = queue.length;
           }
         } else if (mode === 'assessment' && bookId) {
-          modeLabel = '実力判定 IRT-CAT';
+          modeLabel = '実力判定テスト';
           const b = activeBooks.get(bookId);
           headerTitle = title ?? (b ? `${b.shortTitle} 実力判定` : '実力判定テスト');
           const bookUnits = activeUnits.filter((u) => u.bookId === bookId);
@@ -318,7 +318,7 @@ export function QuizScreen({
             catPool.length,
           );
         } else if (mode === 'review' || mode === 'weakness') {
-          modeLabel = mode === 'review' ? 'FSRS スマート復習' : '弱点集中演習';
+          modeLabel = mode === 'review' ? 'スマート復習' : '弱点集中演習';
           if (questionIds && questionIds.length > 0) {
             for (const qid of questionIds) {
               const found = entryByQuestionId.get(qid);

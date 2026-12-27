@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Clock,
   Crown,
+  HelpCircle,
   Layers,
   Plus,
   Sparkles,
@@ -46,6 +47,7 @@ function formatLastStudied(ts: number | null): string {
 export function LibraryScreen() {
   const openBook = useAppStore((s) => s.openBook);
   const openWorkflow = useAppStore((s) => s.openWorkflow);
+  const openGuide = useAppStore((s) => s.openGuide);
   const pushToast = useAppStore((s) => s.pushToast);
   const [sortMode, setSortMode] = useState<LibrarySortMode>('recent');
   const [seedingSample, setSeedingSample] = useState(false);
@@ -196,18 +198,31 @@ export function LibraryScreen() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            playTapSound();
-            hapticTap();
-            openWorkflow('import');
-          }}
-          className="shrink-0 min-h-[44px] px-4 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors"
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          <span>教材を追加</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              playTapSound();
+              openGuide('materials');
+            }}
+            aria-label="使い方ガイドを開く"
+            className="min-w-[44px] min-h-[44px] rounded-xl border border-border bg-surface hover:bg-elevated flex items-center justify-center text-ink-muted hover:text-brand transition-colors"
+          >
+            <HelpCircle className="h-5 w-5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              playTapSound();
+              hapticTap();
+              openWorkflow('import');
+            }}
+            className="shrink-0 min-h-[44px] px-4 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>教材を追加</span>
+          </button>
+        </div>
       </header>
 
       {/* Sort Selector (shown when multiple books exist) */}
@@ -358,7 +373,7 @@ export function LibraryScreen() {
           <div className="max-w-md mx-auto space-y-1">
             <h2 className="text-lg font-bold text-ink">まだ教材が登録されていません</h2>
             <p className="text-sm text-ink-muted leading-relaxed">
-              Geminiチャットで生成した v3.0.0 教材JSONや既存 v2.0.0 バックアップを取り込むか、サンプル教材から始められます。
+              Antigravity で作成した教材 JSON や旧版のバックアップファイルを取り込むか、サンプル教材から学習を始められます。
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1">

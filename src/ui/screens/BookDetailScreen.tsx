@@ -15,6 +15,7 @@ import {
   Crown,
   Edit3,
   Gauge,
+  HelpCircle,
   Play,
   ShieldCheck,
   Sparkles,
@@ -190,6 +191,7 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
   const startUnitQuiz = useAppStore((s) => s.startUnitQuiz);
   const startAssessmentQuiz = useAppStore((s) => s.startAssessmentQuiz);
   const setEditingQuestion = useAppStore((s) => s.setEditingQuestion);
+  const openGuide = useAppStore((s) => s.openGuide);
   const [selectedCatCount, setSelectedCatCount] = useState<number>(10);
   const [collapsedChapters, setCollapsedChapters] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -344,7 +346,20 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
             </span>
           </div>
 
-          <TierBadge tier={rankEval.currentTier} size="sm" />
+          <div className="flex items-center gap-2 shrink-0">
+            <TierBadge tier={rankEval.currentTier} size="sm" />
+            <button
+              type="button"
+              onClick={() => {
+                playTapSound();
+                openGuide('study');
+              }}
+              aria-label="使い方ガイドを開く"
+              className="min-w-[44px] min-h-[44px] rounded-xl border border-border bg-surface hover:bg-elevated flex items-center justify-center text-ink-muted hover:text-brand transition-colors"
+            >
+              <HelpCircle className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -465,14 +480,14 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base font-bold text-ink tracking-tight">
-                  実力判定テスト（IRT-CAT）
+                  実力判定テスト
                 </h2>
                 <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-elevated border border-border text-ink-muted tabular-nums">
                   受験 {bookScore.assessmentCount}回
                 </span>
               </div>
               <p className="text-xs text-ink-muted mt-1 leading-relaxed">
-                あなたの正誤に応じて次の問題難易度を適応選定し、0〜1000点の実力スコアを精密測定します。
+                あなたの正誤に合わせて次の問題難易度を自動調整し、0〜1000点の実力スコアを精密測定します。
               </p>
             </div>
           </div>

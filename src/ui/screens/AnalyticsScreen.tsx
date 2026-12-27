@@ -15,6 +15,7 @@ import {
   Clock,
   FileJson2,
   Flame,
+  HelpCircle,
   Play,
   Settings,
   Snowflake,
@@ -119,6 +120,7 @@ function formatJapaneseDate(dateKey: string): string {
 export function AnalyticsScreen() {
   const openWorkflow = useAppStore((s) => s.openWorkflow);
   const openSettings = useAppStore((s) => s.openSettings);
+  const openGuide = useAppStore((s) => s.openGuide);
   const openBook = useAppStore((s) => s.openBook);
   const startWeaknessQuiz = useAppStore((s) => s.startWeaknessQuiz);
 
@@ -424,19 +426,32 @@ export function AnalyticsScreen() {
         <div className="min-w-0">
           <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand">
             <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Analytics &amp; Studio</span>
+            <span>学習分析・ツール</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink mt-0.5">
             分析・ツール
           </h1>
         </div>
-        <div className="md:hidden">
-          <SyncStatusBadge compact />
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="md:hidden">
+            <SyncStatusBadge compact />
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              playTapSound();
+              openGuide('faq');
+            }}
+            aria-label="使い方ガイドを開く"
+            className="min-w-[44px] min-h-[44px] rounded-xl border border-border bg-surface hover:bg-elevated flex items-center justify-center text-ink-muted hover:text-brand transition-colors"
+          >
+            <HelpCircle className="h-5 w-5" aria-hidden="true" />
+          </button>
         </div>
       </header>
 
-      {/* Studio Quick Access Cards (1-Tap to Material Workflow & Settings) */}
-      <section aria-label="ツールショートカット" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {/* Studio Quick Access Cards (1-Tap to Add Material, Settings, and Guide) */}
+      <section aria-label="ツールショートカット" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <button
           type="button"
           onClick={() => {
@@ -444,20 +459,15 @@ export function AnalyticsScreen() {
             hapticTap();
             openWorkflow('import');
           }}
-          className="card-editorial rounded-2xl p-4 text-left hover:border-brand/50 transition-colors flex items-center gap-3.5 min-h-[76px]"
+          className="card-editorial rounded-2xl p-4 text-left hover:border-brand/50 transition-colors flex items-center gap-3 min-h-[76px]"
         >
           <div className="h-11 w-11 rounded-xl bg-brand-soft text-brand flex items-center justify-center shrink-0">
             <FileJson2 className="h-5 w-5" aria-hidden="true" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-bold text-ink flex items-center gap-1.5">
-              <span>教材ワークフロー</span>
-              <span className="px-1.5 py-0.5 rounded-md bg-brand-soft text-brand text-[10px] font-bold">
-                v3.0
-              </span>
-            </div>
+            <div className="text-sm font-bold text-ink">教材を追加</div>
             <p className="text-xs text-ink-muted mt-0.5 truncate">
-              JSON取込・悪問検品・分割結合・スキル生成
+              ファイル読込・貼り付け取込
             </p>
           </div>
           <ChevronRight className="h-5 w-5 text-ink-subtle shrink-0" aria-hidden="true" />
@@ -468,17 +478,38 @@ export function AnalyticsScreen() {
           onClick={() => {
             playTapSound();
             hapticTap();
-            openSettings();
+            openSettings('learning');
           }}
-          className="card-editorial rounded-2xl p-4 text-left hover:border-brand/50 transition-colors flex items-center gap-3.5 min-h-[76px]"
+          className="card-editorial rounded-2xl p-4 text-left hover:border-brand/50 transition-colors flex items-center gap-3 min-h-[76px]"
         >
           <div className="h-11 w-11 rounded-xl bg-elevated text-ink border border-border flex items-center justify-center shrink-0">
             <Settings className="h-5 w-5" aria-hidden="true" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-bold text-ink">同期・バックアップ・設定</div>
+            <div className="text-sm font-bold text-ink">設定・同期</div>
             <p className="text-xs text-ink-muted mt-0.5 truncate">
-              GitHub分割同期・QR引き継ぎ・SHA-256保護
+              表示・スマホ同期・バックアップ
+            </p>
+          </div>
+          <ChevronRight className="h-5 w-5 text-ink-subtle shrink-0" aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            playTapSound();
+            hapticTap();
+            openGuide('materials');
+          }}
+          className="card-editorial rounded-2xl p-4 text-left hover:border-brand/50 transition-colors flex items-center gap-3 min-h-[76px]"
+        >
+          <div className="h-11 w-11 rounded-xl bg-success-soft text-success flex items-center justify-center shrink-0">
+            <HelpCircle className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-bold text-ink">使い方ガイド</div>
+            <p className="text-xs text-ink-muted mt-0.5 truncate">
+              教材作成プロンプト・Q&amp;A
             </p>
           </div>
           <ChevronRight className="h-5 w-5 text-ink-subtle shrink-0" aria-hidden="true" />

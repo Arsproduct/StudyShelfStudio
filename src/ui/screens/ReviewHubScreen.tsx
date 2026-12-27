@@ -17,6 +17,7 @@ import {
   Filter,
   Flame,
   HeartHandshake,
+  HelpCircle,
   Play,
   RotateCcw,
   ShieldCheck,
@@ -150,6 +151,7 @@ export function ReviewHubScreen() {
   const startReviewQuiz = useAppStore((s) => s.startReviewQuiz);
   const setEditingQuestion = useAppStore((s) => s.setEditingQuestion);
   const selectTab = useAppStore((s) => s.selectTab);
+  const openGuide = useAppStore((s) => s.openGuide);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [quickFilter, setQuickFilter] = useState<QuickFilterId>('due');
@@ -384,7 +386,7 @@ export function ReviewHubScreen() {
     playTapSound();
     hapticTap();
     const ids = sessionQueue.map((item) => item.card.questionId);
-    const modeTag = isRehabMode ? 'リハビリ優先' : '記憶率最低順';
+    const modeTag = isRehabMode ? 'リハビリ優先' : '忘れかけ優先';
     startReviewQuiz({
       bookId: selectedBookId !== 'all' ? selectedBookId : undefined,
       questionIds: ids,
@@ -453,7 +455,7 @@ export function ReviewHubScreen() {
     hapticTap();
     await resetReviewCard(questionId);
     setConfirmResetId(null);
-    pushToast('FSRS 記憶データをリセットしました', 'success');
+    pushToast('この問題の学習履歴をリセットしました', 'success');
   };
 
   const visibleEntries = filtered.slice(0, visibleLimit);
@@ -465,14 +467,27 @@ export function ReviewHubScreen() {
         <div className="min-w-0">
           <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand">
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>FSRS v5 スマート復習</span>
+            <span>スマート復習</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink mt-0.5">
             復習ハブ
           </h1>
         </div>
-        <div className="md:hidden">
-          <SyncStatusBadge compact />
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="md:hidden">
+            <SyncStatusBadge compact />
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              playTapSound();
+              openGuide('study');
+            }}
+            aria-label="使い方ガイドを開く"
+            className="min-w-[44px] min-h-[44px] rounded-xl border border-border bg-surface hover:bg-elevated flex items-center justify-center text-ink-muted hover:text-brand transition-colors"
+          >
+            <HelpCircle className="h-5 w-5" aria-hidden="true" />
+          </button>
         </div>
       </header>
 
@@ -523,15 +538,15 @@ export function ReviewHubScreen() {
           </button>
         </div>
 
-        {/* Queue Mode Toggle (Anti-Anki-Hell Rehab vs Lowest Retention) + Session Cap */}
+        {/* Queue Mode Toggle (Rehab Priority vs Lowest Retention) + Session Cap */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-1 border-t border-border">
           {/* Mode Toggle */}
           <div className="md:col-span-8 space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-ink-muted">
-              <span>優先キュー方式（Anki地獄防止）</span>
+              <span>復習の順番</span>
               {allDueQueued.length > 0 && (
                 <span className="tabular-nums">
-                  救出帯(70–89%): {rehabBucketCount}問 · 要再構築(&lt;70%): {deeplyOverdueCount}問
+                  回復しやすい: {rehabBucketCount}問 · 要集中: {deeplyOverdueCount}問
                 </span>
               )}
             </div>
@@ -552,7 +567,7 @@ export function ReviewHubScreen() {
                     リハビリ優先
                   </div>
                   <div className="text-[10px] opacity-85 truncate">
-                    R=70〜89%を先に救出
+                    思い出しやすい順
                   </div>
                 </div>
               </button>
@@ -570,10 +585,10 @@ export function ReviewHubScreen() {
                 <TrendingDown className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <div className="min-w-0">
                   <div className="text-xs font-bold leading-tight truncate">
-                    記憶率最低順
+                    忘れかけ優先
                   </div>
                   <div className="text-[10px] opacity-85 truncate">
-                    忘却の進んだ順に徹底
+                    定着率が低い順
                   </div>
                 </div>
               </button>
@@ -615,8 +630,8 @@ export function ReviewHubScreen() {
             <p className="leading-relaxed">
               期限カードが{allDueQueued.length}問溜まっています。
               {isRehabMode
-                ? '「リハビリ優先」により、今復習すればすぐ定着が戻る R=70〜89% の問題から無理なく消化できます。'
-                : '「リハビリ優先」へ切り替えると、忘却しきった問題で詰まらずテンポ良く立て直せます。'}
+                ? '「リハビリ優先」により、今復習すればすぐ思い出せる問題から無理なく立て直せます。'
+                : '「リハビリ優先」へ切り替えると、完全に忘れた問題で詰まらずテンポ良く立て直せます。'}
             </p>
           </div>
         )}

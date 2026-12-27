@@ -52,10 +52,10 @@ export interface ResultScreenProps {
 }
 
 const RATING_LABELS: Record<FsrsRating, { text: string; cls: string }> = {
-  1: { text: 'Again', cls: 'bg-danger-soft text-danger border-danger/30' },
-  2: { text: 'Hard', cls: 'bg-warning-soft text-warning border-warning/30' },
-  3: { text: 'Good', cls: 'bg-brand-soft text-brand border-brand/30' },
-  4: { text: 'Easy', cls: 'bg-success-soft text-success border-success/30' },
+  1: { text: 'もう一度', cls: 'bg-danger-soft text-danger border-danger/30' },
+  2: { text: '迷った', cls: 'bg-warning-soft text-warning border-warning/30' },
+  3: { text: 'できた', cls: 'bg-brand-soft text-brand border-brand/30' },
+  4: { text: '楽勝', cls: 'bg-success-soft text-success border-success/30' },
 };
 
 function formatDuration(ms: number): string {
@@ -336,7 +336,7 @@ export function ResultScreen({ summary }: ResultScreenProps) {
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xs font-bold text-ink-muted uppercase tracking-wider flex items-center gap-1.5">
                   <Award className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
-                  実力軸 · {summary.mode === 'assessment' ? 'IRT-CAT 判定結果' : '書籍スコア'}
+                  実力軸 · {summary.mode === 'assessment' ? '実力判定テスト結果' : '書籍スコア'}
                 </h2>
               </div>
 

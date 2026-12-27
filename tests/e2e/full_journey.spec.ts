@@ -492,14 +492,14 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
     // (a) v2.0.0 Lossless Migration (Single Unit JSON + Full Backup JSON via UI)
     // ========================================================================
 
-    // (a-1) Import v2.0.0 single unit JSON through Material Workflow UI
+    // (a-1) Import v2.0.0 single unit JSON through Unified Material Import UI ("教材を追加")
     await navTab(page, '分析');
-    await page.getByRole('button', { name: /教材ワークフロー/ }).click();
-    await expect(page.getByRole('heading', { name: '教材ワークフロー' })).toBeVisible();
+    await page.locator('main').getByRole('button', { name: /教材を追加/ }).click();
+    await expect(page.getByRole('heading', { name: '教材を追加' })).toBeVisible();
 
     const v2UnitJson = JSON.stringify(buildV2SingleUnitFixture(), null, 2);
     await page.locator('#workflow-paste-area').fill(v2UnitJson);
-    await page.getByRole('button', { name: '解析して品質検品へ進む' }).click();
+    await page.getByRole('button', { name: '内容を確認して取り込む' }).click();
 
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
@@ -508,10 +508,11 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
     await dialog.getByRole('button', { name: 'この内容で本棚へ取り込む' }).click();
     await expect(dialog).toBeHidden({ timeout: 10_000 });
 
-    // (a-2) Import v2.0.0 full backup JSON through Settings -> Backup Restore file upload
+    // (a-2) Import v2.0.0 full backup JSON through Settings -> 同期・データ -> Backup Restore file upload
     await navTab(page, '分析');
-    await page.getByRole('button', { name: /同期・バックアップ・設定/ }).click();
-    await expect(page.getByRole('heading', { name: '同期・バックアップ・設定' })).toBeVisible();
+    await page.getByRole('button', { name: /設定・同期/ }).click();
+    await expect(page.getByRole('heading', { name: '設定', exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: '同期・データ' }).click();
 
     const v2BackupJson = JSON.stringify(buildV2BackupFixture(Date.now()), null, 2);
     const settingsFileInput = page.locator('input[type="file"]');
@@ -884,11 +885,12 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
     // (f) SHA-256 Backup Export (Zero PAT Leakage) -> Wipe DB -> Full Restore
     // ========================================================================
     await navTab(page, '分析');
-    await page.getByRole('button', { name: /同期・バックアップ・設定/ }).click();
-    await expect(page.getByRole('heading', { name: '同期・バックアップ・設定' })).toBeVisible();
+    await page.getByRole('button', { name: /設定・同期/ }).click();
+    await expect(page.getByRole('heading', { name: '設定', exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: '同期・データ' }).click();
 
     // Save a dummy GitHub PAT in Settings (disable auto-sync so dummy repo is never fetched)
-    await page.getByRole('button', { name: /Private Repo 分割同期/ }).click();
+    await page.getByRole('button', { name: /GitHub 非公開リポジトリ/ }).click();
     await page.locator('#sync-pat-input').fill(DUMMY_GITHUB_PAT);
     await page.getByPlaceholder('your-github-id').fill('e2e-dummy-owner');
     await page.getByPlaceholder('studyshelf-sync-data').fill('e2e-dummy-sync-repo');
@@ -951,10 +953,11 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
     expect(wipedSnap.completedLectures.length).toBe(0);
     expect(wipedSnap.reviewCards.length).toBe(0);
 
-    // Restore from the exported .studyshelf.json file through Settings UI
+    // Restore from the exported .studyshelf.json file through Settings -> 同期・データ UI
     await navTab(page, '分析');
-    await page.getByRole('button', { name: /同期・バックアップ・設定/ }).click();
-    await expect(page.getByRole('heading', { name: '同期・バックアップ・設定' })).toBeVisible();
+    await page.getByRole('button', { name: /設定・同期/ }).click();
+    await expect(page.getByRole('heading', { name: '設定', exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: '同期・データ' }).click();
 
     await page.locator('input[type="file"]').setInputFiles({
       name: suggestedName,

@@ -36,7 +36,12 @@ import {
   type UnitV3,
 } from '../../domain/schema';
 import { migrateBackupV2ToV3 } from '../../domain/v2Migration';
-import { lintUnit, type LintReport } from '../../domain/questionLinter';
+import {
+  evaluateQualityAudit,
+  lintUnit,
+  type LintReport,
+  type QualityAuditStatus,
+} from '../../domain/questionLinter';
 import {
   cleanAndParseJson,
   extractUnitFromText,
@@ -163,6 +168,7 @@ export function ImportConfirmModal({
     details?: string[];
   } | null>(null);
   const [showIssuesList, setShowIssuesList] = useState(true);
+  const [showAuditDetails, setShowAuditDetails] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Parse input whenever modal opens or inputs change
@@ -314,6 +320,11 @@ export function ImportConfirmModal({
   const lintReport: LintReport | null = useMemo(() => {
     if (!workingUnit) return null;
     return lintUnit(workingUnit);
+  }, [workingUnit]);
+
+  const auditStatus: QualityAuditStatus | null = useMemo(() => {
+    if (!workingUnit) return null;
+    return evaluateQualityAudit(workingUnit);
   }, [workingUnit]);
 
   const repairInfo = useMemo(() => {
@@ -492,7 +503,7 @@ export function ImportConfirmModal({
                   id="import-confirm-title"
                   className="text-base font-bold text-ink truncate"
                 >
-                  取込・品質検品ゲート
+                  取り込み確認・品質チェック
                 </h2>
               </div>
               {sourceLabel && (
@@ -752,6 +763,83 @@ export function ImportConfirmModal({
                   </div>
                 ) : null}
 
+                {/* Stage 3 Independent Quality Audit Verification Card */}
+                {auditStatus && (
+                  auditStatus.present && auditStatus.passedAll5 && auditStatus.isIndependentBlind ? (
+                    <div className="rounded-2xl border border-success/35 bg-success-soft/75 p-3.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2 text-success">
+                          <ShieldCheck className="h-5 w-5 shrink-0" aria-hidden="true" />
+                          <div className="min-w-0">
+                            <div className="text-xs sm:text-sm font-bold">
+                              独立査読・品質チェック済み（5 / 5 合格）
+                            </div>
+                            {auditStatus.audit?.audited_at && (
+                              <div className="text-[11px] opacity-90 tabular-nums">
+                                実施日時: {auditStatus.audit.audited_at}
+                                {typeof auditStatus.audit.blind_solve_accuracy === 'number'
+                                  ? ` · ブラインド正答率 ${auditStatus.audit.blind_solve_accuracy}%`
+                                  : ''}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowAuditDetails((v) => !v)}
+                          className="min-h-[44px] px-3 rounded-xl bg-surface/80 border border-success/30 text-success text-xs font-bold inline-flex items-center gap-1"
+                        >
+                          <span>{showAuditDetails ? '詳細を閉じる' : '5項目を見る'}</span>
+                          {showAuditDetails ? (
+                            <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
+                      {auditStatus.audit?.summary && (
+                        <p className="text-xs text-ink leading-relaxed bg-surface/75 rounded-xl px-3 py-2 border border-success/20">
+                          {auditStatus.audit.summary}
+                        </p>
+                      )}
+                      {showAuditDetails && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+                          {auditStatus.items.map((chk) => (
+                            <div
+                              key={chk.key}
+                              className="rounded-lg bg-surface/90 border border-success/20 px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-ink"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5 text-success shrink-0" aria-hidden="true" />
+                              <span className="truncate">{chk.label}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : auditStatus.present ? (
+                    <div className="rounded-2xl border border-warning/40 bg-warning-soft/80 p-3.5 flex items-start gap-2.5 text-xs text-warning">
+                      <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="font-bold">
+                          独立査読が未完了です（合格 {auditStatus.passedCount}/5）
+                        </div>
+                        <p className="leading-relaxed opacity-90">
+                          {!auditStatus.isIndependentBlind
+                            ? '作問履歴を見ない独立ブラインド査読（independent_blind）が未実施です。'
+                            : `未合格項目: ${auditStatus.failedLabels.join(' / ')}`}
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-border bg-elevated px-3.5 py-2.5 flex items-center gap-2 text-xs text-ink-muted">
+                      <Info className="h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
+                      <span>
+                        自動品質チェック済み（独立査読メモ未付与のデータです。そのまま取り込み可能です）
+                      </span>
+                    </div>
+                  )
+                )}
+
                 {/* Quality Score & Linter Panel */}
                 <div className={`rounded-2xl border p-4 space-y-3 ${scoreBg}`}>
                   <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -764,15 +852,15 @@ export function ImportConfirmModal({
                       </div>
                       <div className="min-w-0">
                         <div className="text-sm font-bold text-ink flex items-center gap-1.5">
-                          <span>悪問リンター品質スコア</span>
+                          <span>自動品質チェック結果</span>
                           {lintReport.issues.length === 0 && (
                             <CheckCircle2 className="h-4 w-4 text-success" aria-hidden="true" />
                           )}
                         </div>
                         <div className="flex items-center gap-2 text-xs text-ink-muted mt-1 flex-wrap tabular-nums">
-                          <span>Error: {lintReport.errorCount}</span>
-                          <span>Warning: {lintReport.warningCount}</span>
-                          <span>Info: {lintReport.infoCount}</span>
+                          <span>重大: {lintReport.errorCount}件</span>
+                          <span>注意: {lintReport.warningCount}件</span>
+                          <span>提案: {lintReport.infoCount}件</span>
                         </div>
                       </div>
                     </div>

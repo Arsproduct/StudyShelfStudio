@@ -1,6 +1,8 @@
 import {
   computeDifficultyBand,
   computeSourceMetrics,
+  type QualityAudit,
+  type QualityAuditChecks,
   type QuestionV3,
   type UnitV3,
 } from './schema';
@@ -19,7 +21,81 @@ export type LintRuleId =
   | 'unclosed_katex'
   | 'raw_sub_sup_overuse'
   | 'answer_integrity'
-  | 'duplicate_question_id';
+  | 'duplicate_question_id'
+  | 'choice_duplicate_text'
+  | 'missing_stimulus_for_ref'
+  | 'absolute_word_tell'
+  | 'prompt_answer_leak'
+  | 'quality_audit_incomplete';
+
+export interface QualityAuditCheckItem {
+  key: keyof QualityAuditChecks;
+  label: string;
+  passed: boolean;
+}
+
+export interface QualityAuditStatus {
+  present: boolean;
+  isIndependentBlind: boolean;
+  passedAll5: boolean;
+  passedCount: number;
+  totalChecks: 5;
+  items: QualityAuditCheckItem[];
+  failedLabels: string[];
+  audit: QualityAudit | null;
+}
+
+export const QUALITY_AUDIT_CHECK_LABELS: ReadonlyArray<{
+  key: keyof QualityAuditChecks;
+  label: string;
+}> = [
+  { key: 'blind_solve_passed', label: '独立ブラインド解答テスト' },
+  { key: 'source_fact_verified', label: '元ソース事実・数式照合' },
+  { key: 'premise_attack_passed', label: '前提条件・例外チェック' },
+  { key: 'cognitive_level_passed', label: '認知レベル審査（丸暗記排除）' },
+  { key: 'difficulty_calibrated', label: '難易度・誤答バランス校正' },
+];
+
+export function evaluateQualityAudit(unit: UnitV3): QualityAuditStatus {
+  const audit = unit.quality_audit ?? null;
+  if (!audit) {
+    return {
+      present: false,
+      isIndependentBlind: false,
+      passedAll5: false,
+      passedCount: 0,
+      totalChecks: 5,
+      items: QUALITY_AUDIT_CHECK_LABELS.map((c) => ({
+        key: c.key,
+        label: c.label,
+        passed: false,
+      })),
+      failedLabels: QUALITY_AUDIT_CHECK_LABELS.map((c) => c.label),
+      audit: null,
+    };
+  }
+
+  const items: QualityAuditCheckItem[] = QUALITY_AUDIT_CHECK_LABELS.map((c) => ({
+    key: c.key,
+    label: c.label,
+    passed: Boolean(audit.checks[c.key]),
+  }));
+  const passedCount = items.filter((i) => i.passed).length;
+  const failedLabels = items.filter((i) => !i.passed).map((i) => i.label);
+  const isIndependentBlind = audit.auditor_mode === 'independent_blind';
+  const hasSummary = audit.summary.trim().length >= 10;
+
+  return {
+    present: true,
+    isIndependentBlind,
+    passedAll5: passedCount === 5 && hasSummary,
+    passedCount,
+    totalChecks: 5,
+    items,
+    failedLabels,
+    audit,
+  };
+}
 
 export interface LintIssue {
   ruleId: LintRuleId;
@@ -97,6 +173,126 @@ const DOUBLE_NEGATION_PATTERNS: RegExp[] = [
   /該当しない[^\n。]*(?:ではない|以外)/,
   /できない[^\n。]*ではない/,
 ];
+
+const STIMULUS_REF_RE =
+  /(?:下図|下の図|下表|下の表|下のグラフ|次の図|次の表|次のグラフ|この図|この表|このグラフ|上図|上の図|上記の図|上表|上の表|上記の表|上のグラフ|上記のグラフ|上記グラフ|上グラフ)/;
+
+const ABSOLUTE_TELL_RE =
+  /(?:絶対に(?:ない|起こらない|変わらない|等しい)|いかなる場合も必ず|例外なくすべて|100%必ず)/;
+
+function normalizeForComparison(html: string): string {
+  return stripHtmlToPlainText(html).replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function checkChoiceDuplicates(q: QuestionV3): LintIssue[] {
+  const issues: LintIssue[] = [];
+  if (q.type === 'single_choice' || q.type === 'multi_select') {
+    const seen = new Map<string, string>();
+    for (const c of q.payload.choices) {
+      const norm = normalizeForComparison(c.text_html);
+      if (!norm) continue;
+      const existing = seen.get(norm);
+      if (existing) {
+        issues.push({
+          ruleId: 'choice_duplicate_text',
+          severity: 'error',
+          questionId: q.question_id,
+          field: 'payload.choices',
+          message: `選択肢 ${existing} と ${c.id} の文面が重複しています。`,
+          autoFixable: false,
+        });
+      } else {
+        seen.set(norm, c.id);
+      }
+    }
+  } else if (q.type === 'cloze_choice') {
+    for (const b of q.payload.blanks) {
+      const seen = new Set<string>();
+      for (const opt of b.options) {
+        const norm = normalizeForComparison(opt);
+        if (norm && seen.has(norm)) {
+          issues.push({
+            ruleId: 'choice_duplicate_text',
+            severity: 'error',
+            questionId: q.question_id,
+            field: `payload.blanks[${b.index}]`,
+            message: `空欄 [[${b.index}]] に重複した選択肢があります。`,
+            autoFixable: false,
+          });
+          break;
+        }
+        seen.add(norm);
+      }
+    }
+  } else if (q.type === 'ordering') {
+    const seen = new Set<string>();
+    for (const it of q.payload.items) {
+      const norm = normalizeForComparison(it.text_html);
+      if (norm && seen.has(norm)) {
+        issues.push({
+          ruleId: 'choice_duplicate_text',
+          severity: 'error',
+          questionId: q.question_id,
+          field: 'payload.items',
+          message: '並べ替え要素に重複した文面があります。',
+          autoFixable: false,
+        });
+        break;
+      }
+      seen.add(norm);
+    }
+  }
+  return issues;
+}
+
+function checkAbsoluteWordTell(q: QuestionV3): LintIssue | null {
+  if (q.type !== 'single_choice' && q.type !== 'multi_select') return null;
+  const correctSet = new Set(q.type === 'single_choice' ? [q.answer] : q.answer);
+  let correctHas = false;
+  let distractorHasCount = 0;
+
+  for (const ch of q.payload.choices) {
+    const plain = stripHtmlToPlainText(ch.text_html);
+    if (ABSOLUTE_TELL_RE.test(plain)) {
+      if (correctSet.has(ch.id)) correctHas = true;
+      else distractorHasCount += 1;
+    }
+  }
+
+  if (!correctHas && distractorHasCount >= 2) {
+    return {
+      ruleId: 'absolute_word_tell',
+      severity: 'warning',
+      questionId: q.question_id,
+      field: 'payload.choices',
+      message:
+        '誤答のみに「絶対に〜ない」「例外なくすべて」等の極端な断定語が集中しており、知識なしで誤答を除外できてしまいます。',
+      autoFixable: false,
+    };
+  }
+  return null;
+}
+
+function checkPromptAnswerLeak(q: QuestionV3): LintIssue | null {
+  if (q.type !== 'single_choice') return null;
+  const correctChoice = q.payload.choices.find((c) => c.id === q.answer);
+  if (!correctChoice) return null;
+
+  const promptNorm = normalizeForComparison(q.prompt_html);
+  const answerNorm = normalizeForComparison(correctChoice.text_html);
+  // Only flag substantial verbatim answer phrases (>= 12 chars) copied directly into the prompt
+  if (answerNorm.length >= 12 && promptNorm.includes(answerNorm)) {
+    return {
+      ruleId: 'prompt_answer_leak',
+      severity: 'warning',
+      questionId: q.question_id,
+      field: 'prompt_html',
+      message: '正解選択肢の文面がそのまま問題文中に含まれており、正解が推測しやすくなっています。',
+      autoFixable: false,
+    };
+  }
+  return null;
+}
 
 // ============================================================================
 // Unclosed KaTeX Detector
@@ -529,10 +725,37 @@ export function lintUnit(unit: UnitV3): LintReport {
       }
     }
 
-    // 2e. Choice length bias
+    // 2e. Choice length bias, duplicate choice text, absolute word tell, prompt answer leak
     const biasIssue = checkChoiceLengthBias(q);
     if (biasIssue) {
       issues.push(biasIssue);
+    }
+    issues.push(...checkChoiceDuplicates(q));
+    const absTellIssue = checkAbsoluteWordTell(q);
+    if (absTellIssue) {
+      issues.push(absTellIssue);
+    }
+    const leakIssue = checkPromptAnswerLeak(q);
+    if (leakIssue) {
+      issues.push(leakIssue);
+    }
+
+    // 2e-2. Missing stimulus when prompt refers to 下図 / 下表 / 下のグラフ
+    if (!q.stimulus) {
+      for (const entry of primaryTexts) {
+        const plain = stripHtmlToPlainText(entry.text);
+        if (STIMULUS_REF_RE.test(plain)) {
+          issues.push({
+            ruleId: 'missing_stimulus_for_ref',
+            severity: 'error',
+            questionId: q.question_id,
+            field: 'stimulus',
+            message: '問題文で図表（「下図」「下表」等）を参照していますが、stimulus が未設定です。',
+            autoFixable: false,
+          });
+          break;
+        }
+      }
     }
 
     // 2f. Explanation completeness
@@ -649,6 +872,24 @@ export function lintUnit(unit: UnitV3): LintReport {
       message: `source_metrics の集計値が実データとズレています: ${metricsMismatchReasons.join(', ')}（自動修復可能）。`,
       autoFixable: true,
     });
+  }
+
+  // 4. If quality_audit is present, verify all 5 checks passed & summary is meaningful
+  if (unit.quality_audit) {
+    const auditStatus = evaluateQualityAudit(unit);
+    if (!auditStatus.passedAll5) {
+      const detail =
+        auditStatus.failedLabels.length > 0
+          ? `未合格項目: ${auditStatus.failedLabels.join(' / ')}`
+          : '査読要約（summary）が短すぎます（10文字以上で記録してください）';
+      issues.push({
+        ruleId: 'quality_audit_incomplete',
+        severity: 'error',
+        field: 'quality_audit',
+        message: `quality_audit の5項目チェックが完了していません（${detail}）。`,
+        autoFixable: false,
+      });
+    }
   }
 
   // Compute score & summary

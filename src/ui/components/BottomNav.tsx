@@ -69,7 +69,7 @@ export function BottomNav() {
               StudyShelf Studio
             </div>
             <div className="text-[11px] font-medium text-ink-muted truncate">
-              FSRS v5 Adaptive Learning
+              スマート学習プラットフォーム
             </div>
           </div>
         </div>

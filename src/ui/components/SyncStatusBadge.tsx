@@ -105,8 +105,8 @@ export function SyncStatusBadge({ compact = false, className = '' }: SyncStatusB
   return (
     <button
       type="button"
-      onClick={openSettings}
-      aria-label={`データ保存状態: ${label}（設定を開く）`}
+      onClick={() => openSettings('sync')}
+      aria-label={`データ保存状態: ${label}（同期設定を開く）`}
       className={`inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${toneClass} ${className}`}
     >
       {icon}

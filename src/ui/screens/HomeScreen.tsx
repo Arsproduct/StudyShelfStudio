@@ -1,6 +1,6 @@
 // Home Screen (Today): Daily Mission Ring, One-Tap Resume, Smart FSRS Review, 7-Day Activity
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { motion } from 'motion/react';
 import {
@@ -8,6 +8,7 @@ import {
   BookOpen,
   CheckCircle2,
   Flame,
+  HelpCircle,
   Moon,
   Play,
   Plus,
@@ -15,6 +16,7 @@ import {
   Sparkles,
   Sun,
   Trophy,
+  X,
 } from 'lucide-react';
 import { db } from '../../storage/db';
 import { updateAppSettings } from '../../storage/repository';
@@ -83,6 +85,26 @@ export function HomeScreen() {
   const startReviewQuiz = useAppStore((s) => s.startReviewQuiz);
   const selectTab = useAppStore((s) => s.selectTab);
   const openWorkflow = useAppStore((s) => s.openWorkflow);
+  const openGuide = useAppStore((s) => s.openGuide);
+
+  const [guideBannerDismissed, setGuideBannerDismissed] = useState<boolean>(() => {
+    try {
+      return typeof localStorage !== 'undefined' &&
+        localStorage.getItem('studyshelf_guide_banner_dismissed_v3') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleDismissGuideBanner = () => {
+    playTapSound();
+    setGuideBannerDismissed(true);
+    try {
+      localStorage.setItem('studyshelf_guide_banner_dismissed_v3', '1');
+    } catch {
+      // Ignore storage error
+    }
+  };
 
   const liveData = useLiveQuery(async () => {
     const [
@@ -335,6 +357,17 @@ export function HomeScreen() {
           </div>
           <button
             type="button"
+            onClick={() => {
+              playTapSound();
+              openGuide('study');
+            }}
+            aria-label="使い方ガイドを開く"
+            className="min-w-[44px] min-h-[44px] rounded-xl border border-border bg-surface hover:bg-elevated flex items-center justify-center text-ink-muted hover:text-brand transition-colors"
+          >
+            <HelpCircle className="h-5 w-5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
             onClick={() => void handleToggleTheme()}
             aria-label={isDarkActive ? 'ライトモードに切替' : 'ダークモードに切替'}
             className="min-w-[44px] min-h-[44px] rounded-xl border border-border bg-surface hover:bg-elevated flex items-center justify-center text-ink-muted hover:text-ink transition-colors"
@@ -347,6 +380,57 @@ export function HomeScreen() {
           </button>
         </div>
       </header>
+
+      {/* First-Time Onboarding Guide Banner (Dismissible) */}
+      {!guideBannerDismissed && (
+        <section
+          aria-label="はじめての使い方案内"
+          className="rounded-2xl border border-brand/25 bg-brand-soft/60 p-3.5 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <div className="h-9 w-9 rounded-xl bg-surface border border-brand/20 text-brand flex items-center justify-center shrink-0 mt-0.5">
+              <HelpCircle className="h-4.5 w-4.5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-xs sm:text-sm font-bold text-ink leading-snug">
+                はじめての方へ：教材の作り方・スマホ同期ガイド
+              </div>
+              <p className="text-[11px] text-ink-muted leading-relaxed mt-0.5">
+                Antigravity への定型プロンプトや毎日の復習のコツをアプリ内で確認できます
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleDismissGuideBanner}
+              aria-label="使い方案内を閉じる"
+              className="sm:hidden min-w-[44px] min-h-[44px] -mt-1 -mr-1 rounded-xl text-ink-muted hover:text-ink hover:bg-surface/80 flex items-center justify-center transition-colors shrink-0"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                playTapSound();
+                openGuide('materials');
+              }}
+              className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl bg-brand hover:bg-brand-hover text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <span>ガイドを見る</span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={handleDismissGuideBanner}
+              aria-label="使い方案内を閉じる"
+              className="hidden sm:flex min-w-[44px] min-h-[44px] rounded-xl text-ink-muted hover:text-ink hover:bg-surface/80 items-center justify-center transition-colors"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Primary Hero Grid: Today's Mission + One-Tap Resume */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -527,8 +611,8 @@ export function HomeScreen() {
                   今日のスマート復習
                 </h2>
                 <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-elevated border border-border text-ink-muted">
-                  FSRS v5 ·{' '}
-                  {settings.reviewQueueMode === 'rehab' ? 'リハビリ優先' : '記憶率最低順'}
+                  自動復習 ·{' '}
+                  {settings.reviewQueueMode === 'rehab' ? 'リハビリ優先' : '忘れかけ優先'}
                 </span>
               </div>
 

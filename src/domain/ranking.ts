@@ -246,7 +246,7 @@ function buildCriteriaForTarget(
     },
     {
       key: 'retention_mastery',
-      label: useHighDiff ? 'FSRS定着率＆高難度正答率' : 'FSRS定着率',
+      label: useHighDiff ? '記憶の定着率＆高難度正答率' : '記憶の定着率',
       currentValue: thirdCurrent,
       targetValue: thirdTarget,
       displayCurrent: useHighDiff

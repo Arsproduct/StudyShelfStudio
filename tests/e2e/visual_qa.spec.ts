@@ -40,6 +40,111 @@ interface ScreenAuditMetrics {
 
 const allAuditResults: ScreenAuditMetrics[] = [];
 
+// Realistic v3.0.0 unit JSON with Stage 3 independent blind quality_audit (5/5 verified)
+const SAMPLE_AUDITED_UNIT_JSON = JSON.stringify(
+  {
+    schema_version: '3.0.0',
+    book: {
+      book_id: 'qa_audited_book_01',
+      title: '有機反応機構の整理（独立査読済みサンプル）',
+      short_title: '有機反応機構',
+      theme_color: '#059669',
+      structure_type: 'chapter_unit',
+    },
+    part: null,
+    chapter: {
+      chapter_id: 'qa-aud-ch01',
+      chapter_number: '1',
+      title: '求核置換反応の立体化学',
+      order: 1,
+    },
+    unit: {
+      unit_id: 'qa-aud-u01',
+      unit_number: '1.1',
+      title: 'SN1反応とSN2反応の速度論と立体化学',
+      subtitle: '独立ブラインド査読5/5合格バッジの表示確認',
+      order: 1,
+      page_range: '12-20',
+      estimated_study_minutes: 10,
+      generated_at: '2026-12-27',
+    },
+    source_metrics: {
+      source_pages: 9,
+      estimated_char_count: 2600,
+      key_concepts_count: 1,
+      key_concepts: '求核置換反応'.split(','),
+      total_cards: 1,
+      total_questions: 1,
+      difficulty_summary: {
+        min: 55,
+        max: 55,
+        avg: 55,
+        bands: { basic: 0, standard: 1, advanced: 0 },
+      },
+      type_distribution: { single_choice: 1 },
+    },
+    lecture_cards: [
+      {
+        card_id: 'qa-aud-lc01',
+        order: 1,
+        tag: 'SN2反応',
+        title: '背面攻撃とワルデン反転',
+        body_html:
+          '<p>$\\text{S}_\\text{N}2$ 反応は1段階で進行する <mark>協奏反応</mark> であり、立体配置が反転する。</p>',
+        key_points: ['速度式は $v = k[\\text{RX}][\\text{Nu}^-]$ の2次反応'],
+        comparison_table: null,
+        stimulus: null,
+        memory_hook: 'S_N2 の 2 は 2分子が律速段階に関与する意味',
+        cloze_terms: ['協奏反応'],
+      },
+    ],
+    questions: [
+      {
+        question_id: 'qa-aud-q01',
+        difficulty: 55,
+        difficulty_band: 'standard',
+        discrimination: 1.1,
+        type: 'single_choice',
+        concept_tag: '求核置換反応',
+        prompt_html:
+          '光学活性な2級ハロゲン化アルキルに対して非プロトン性極性溶媒中で強求核剤が $\\text{S}_\\text{N}2$ 反応を起こすとき、主生成物の立体化学として最も適切なものを選べ。',
+        stimulus: null,
+        payload: {
+          choices: [
+            { id: 'A', text_html: '反応中心の立体配置が反転した生成物（ワルデン反転）' },
+            { id: 'B', text_html: '反応中心の立体配置が完全に保持された生成物' },
+            { id: 'C', text_html: '50:50の完全なラセミ体混合物' },
+            { id: 'D', text_html: '脱離のみが起きて不斉中心が消失したアルケン' },
+          ],
+        },
+        answer: 'A',
+        explanation: {
+          core: '$\\text{S}_\\text{N}2$ 反応では求核剤が脱離基の背面から攻撃するため、不斉炭素の立体配置は反転する。',
+          distractor_analysis: 'Bは隣接基関与など特殊例、Cは平面カルボカチオンを経る $\\text{S}_\\text{N}1$ 反応の特徴、DはE2脱離の記述である。',
+          takeaway: '$\\text{S}_\\text{N}2$ は「背面攻撃＝反転」、$\\text{S}_\\text{N}1$ は「カチオン中間体＝ラセミ化」と対比する。',
+        },
+        source_page: '15',
+      },
+    ],
+    quality_audit: {
+      protocol_version: '3.0.0',
+      audited_at: '2026-12-27T14:00:00+09:00',
+      auditor_mode: 'independent_blind',
+      checks: {
+        blind_solve_passed: true,
+        source_fact_verified: true,
+        premise_attack_passed: true,
+        cognitive_level_passed: true,
+        difficulty_calibrated: true,
+      },
+      blind_solve_accuracy: 100,
+      summary: '独立ブラインド解答テストで一意正答を確認。溶媒・求核剤の前提条件および誤答バランスを検証済み。',
+    },
+  },
+  null,
+  2,
+);
+
 // Realistic v3.0.0 unit JSON with deliberate lint violations (both auto-fixable and manual-patchable)
 const SAMPLE_BAD_UNIT_JSON = JSON.stringify(
   {
@@ -730,7 +835,7 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       // ------------------------------------------------------------------
       await page.locator('main').getByRole('button', { name: '開く', exact: true }).first().click();
       await expect(page.getByText('昇格チェックリスト')).toBeVisible();
-      await expect(page.getByText('実力判定テスト（IRT-CAT）')).toBeVisible();
+      await expect(page.getByRole('heading', { name: '実力判定テスト' })).toBeVisible();
 
       await auditScreen(page, vp, '03_book_detail_top', collector, {
         screenshotName: '03_book_detail',
@@ -931,8 +1036,8 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
         scrollSelectorBeforeShot: 'article.card-editorial',
       });
 
-      // Test switching to Lowest Retention & back to Rehab Priority
-      await page.getByRole('button', { name: /記憶率最低順/ }).click();
+      // Test switching to 忘れかけ優先 & back to リハビリ優先
+      await page.getByRole('button', { name: /忘れかけ優先/ }).click();
       await waitForUiSettled(page);
       await page.getByRole('button', { name: /リハビリ優先/ }).click();
       await waitForUiSettled(page);
@@ -980,35 +1085,63 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       });
 
       // ------------------------------------------------------------------
-      // 10. Material Workflow Screen (3-Entry Import, Split Merge, Skill Builder)
+      // 10. Unified Material Import Screen ("教材を追加" — Single Pipeline)
       // ------------------------------------------------------------------
       await page.evaluate(() => window.scrollTo(0, 0));
-      await page.getByRole('button', { name: /教材ワークフロー/ }).click();
-      await expect(page.getByRole('heading', { name: '教材ワークフロー' })).toBeVisible();
+      await page.locator('main').getByRole('button', { name: /教材を追加/ }).click();
+      await expect(page.getByRole('heading', { name: '教材を追加' })).toBeVisible();
 
-      await auditScreen(page, vp, '10a_workflow_import', collector, {
+      await auditScreen(page, vp, '10a_material_import', collector, {
         screenshotName: '10_workflow',
+      });
+
+      // ------------------------------------------------------------------
+      // 10b. Dedicated Guide Screen (5 Chapters + Copyable Antigravity Prompt + Q&A)
+      // ------------------------------------------------------------------
+      await page.getByRole('button', { name: '使い方ガイドを開く' }).click();
+      await expect(page.getByRole('heading', { name: '使い方ガイド' })).toBeVisible();
+      await expect(page.getByText('第1章：教材の作り方・入れ方')).toBeVisible();
+      await expect(page.getByRole('button', { name: /依頼プロンプトを1タップコピー/ })).toBeVisible();
+
+      await auditScreen(page, vp, '10b_guide_materials', collector, {
+        screenshotName: '10b_guide_materials',
+      });
+
+      await page.getByRole('tab', { name: /5\. よくある質問/ }).click();
+      await expect(page.getByText('第5章：よくある質問（Q&A）')).toBeVisible();
+      await auditScreen(page, vp, '10c_guide_faq', collector, {
+        screenshotName: '10c_guide_faq',
         mobileOnlyScreenshot: true,
       });
 
-      await page.getByRole('tab', { name: '分割JSON結合' }).click();
-      await auditScreen(page, vp, '10b_workflow_merge', collector);
+      // Return to Material Import Screen via Chapter 1 CTA or back button
+      await page.getByRole('button', { name: '前の画面に戻る' }).click();
+      await expect(page.getByRole('heading', { name: '教材を追加' })).toBeVisible();
 
-      await page.getByRole('tab', { name: 'v3スキル生成' }).click();
-      await auditScreen(page, vp, '10c_workflow_skill', collector, {
-        screenshotName: '10b_workflow_skill',
+      // ------------------------------------------------------------------
+      // 11a0. Import Confirm Modal — Verified 5/5 Independent Audit Badge
+      // ------------------------------------------------------------------
+      await page.locator('#workflow-paste-area').fill(SAMPLE_AUDITED_UNIT_JSON);
+      await page.getByRole('button', { name: '内容を確認して取り込む' }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(page.getByText('独立査読・品質チェック済み（5 / 5 合格）')).toBeVisible();
+
+      await auditScreen(page, vp, '11a0_import_modal_audited', collector, {
+        screenshotName: '11a0_import_modal_audited',
         mobileOnlyScreenshot: true,
+        isOverlayActive: true,
       });
+      await page.getByRole('button', { name: 'モーダルを閉じる' }).click();
+      await expect(page.getByRole('dialog')).toBeHidden();
 
       // ------------------------------------------------------------------
       // 11a. Import Quality Gate Modal (Bad Question JSON -> Score, Auto-Fix, Patch UI)
       // ------------------------------------------------------------------
-      await page.getByRole('tab', { name: 'JSON取込' }).click();
       await page.locator('#workflow-paste-area').fill(SAMPLE_BAD_UNIT_JSON);
-      await page.getByRole('button', { name: '解析して品質検品へ進む' }).click();
+      await page.getByRole('button', { name: '内容を確認して取り込む' }).click();
 
       await expect(page.getByRole('dialog')).toBeVisible();
-      await expect(page.getByText('悪問リンター品質スコア')).toBeVisible();
+      await expect(page.getByText('自動品質チェック結果')).toBeVisible();
       await expect(page.getByRole('button', { name: /ワンタップ自動修復/ })).toBeVisible();
 
       await auditScreen(page, vp, '11a_import_modal_bad_unit', collector, {
@@ -1036,47 +1169,65 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       await expect(page.getByRole('dialog')).toBeHidden();
 
       // ------------------------------------------------------------------
-      // 12. Settings Screen (GitHub Split Sync + Offline SVG QR Expanded)
+      // 12. Settings Screen (All 3 Tabs: 学習・表示 / 同期・データ + QR / 教材管理)
       // ------------------------------------------------------------------
       await navClick('分析');
-      await page.getByRole('button', { name: /同期・バックアップ・設定/ }).click();
-      await expect(page.getByRole('heading', { name: '同期・バックアップ・設定' })).toBeVisible();
+      await page.getByRole('button', { name: /設定・同期/ }).click();
+      await expect(page.getByRole('heading', { name: '設定', exact: true })).toBeVisible();
 
-      // Select GitHub Private Repo Split Sync & generate encrypted transfer QR
-      await page.getByRole('button', { name: /Private Repo 分割同期/ }).click();
+      // Tab 1: 学習・表示
+      await auditScreen(page, vp, '12a_settings_learning', collector, {
+        screenshotName: '12a_settings_learning',
+      });
+
+      // Tab 3: 教材管理
+      await page.getByRole('tab', { name: '教材管理' }).click();
+      await expect(page.getByText(/登録中の教材/)).toBeVisible();
+      await auditScreen(page, vp, '12c_settings_materials', collector, {
+        screenshotName: '12c_settings_materials',
+        mobileOnlyScreenshot: true,
+      });
+
+      // Tab 2: 同期・データ (GitHub Split Sync + Bidirectional Offline SVG QR Expanded)
+      await page.getByRole('tab', { name: '同期・データ' }).click();
+      await expect(page.getByText('クラウド同期（スマホ ⇄ PC）')).toBeVisible();
+      await page.getByRole('button', { name: /GitHub 非公開リポジトリ/ }).click();
       await page.locator('#sync-pat-input').fill('github_pat_visual_qa_demo_token_0123456789');
       await page.getByPlaceholder('your-github-id').fill('demo-studyshelf');
       await page.getByPlaceholder('studyshelf-sync-data').fill('studyshelf-sync-private');
 
-      await page.getByLabel('暗号化パスフレーズ').fill('demo-pass-2026');
-      await page.getByRole('button', { name: 'SSYNC1コード＆QRを生成' }).click();
+      await page.getByLabel('暗号化用の合言葉').fill('demo-pass-2026');
+      await page.getByRole('button', { name: '引き継ぎコード＆QRを作成' }).click();
 
-      await expect(page.getByLabel('生成されたSSYNC1引き継ぎコード')).toBeVisible({
+      await expect(page.getByLabel('生成された暗号化引き継ぎコード')).toBeVisible({
         timeout: 10_000,
       });
 
-      await auditScreen(page, vp, '12_settings_qr_light', collector, {
+      await auditScreen(page, vp, '12b_settings_sync_qr_light', collector, {
         screenshotName: '12_settings_qr',
         scrollToTopBeforeShot: false,
-        scrollSelectorBeforeShot: 'text=PC → スマホ 同期設定引き継ぎ',
+        scrollSelectorBeforeShot: 'text=スマホ ⇄ PC 同期設定の引き継ぎ',
         expectLargeSvgSelector: 'svg[aria-label*="QR"]',
       });
 
       // ------------------------------------------------------------------
       // DARK MODE AUDIT & SCREENSHOTS (4 Key Screens)
       // ------------------------------------------------------------------
+      await page.getByRole('tab', { name: '学習・表示' }).click();
       await page.getByRole('button', { name: 'ダーク' }).click();
       await expect
         .poll(async () => page.evaluate(() => document.documentElement.classList.contains('dark')))
         .toBe(true);
       await waitForUiSettled(page);
 
-      // Dark 1: Settings + Offline QR Code
+      // Dark 1: Settings Sync + Offline QR Code
+      await page.getByRole('tab', { name: '同期・データ' }).click();
+      await waitForUiSettled(page);
       await auditScreen(page, vp, '13_dark_settings_qr', collector, {
         screenshotName: '13_dark_settings_qr',
         mobileOnlyScreenshot: true,
         scrollToTopBeforeShot: false,
-        scrollSelectorBeforeShot: 'text=PC → スマホ 同期設定引き継ぎ',
+        scrollSelectorBeforeShot: 'text=スマホ ⇄ PC 同期設定の引き継ぎ',
         expectLargeSvgSelector: 'svg[aria-label*="QR"]',
       });
 

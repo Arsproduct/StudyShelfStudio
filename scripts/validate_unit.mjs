@@ -19,12 +19,13 @@ function printUsage() {
       'StudyShelf Studio Unit Validator CLI (v3.0.0 / v2.0.0)',
       '',
       'Usage:',
-      '  node scripts/validate_unit.mjs <file.json> [file2.json ...] [--fix] [--json]',
+      '  node scripts/validate_unit.mjs <file.json> [file2.json ...] [--fix] [--require-audit] [--json]',
       '',
       'Options:',
-      '  --fix    Auto-fix safe issues (上図/上表, difficulty_band, source_metrics, unsafe HTML/SVG) and save',
-      '  --json   Output machine-readable JSON report',
-      '  --help   Show this help message',
+      '  --fix            Auto-fix safe issues (上図/上表, difficulty_band, source_metrics, unsafe HTML/SVG) and save',
+      '  --require-audit  Require completed Stage 3 independent blind quality_audit (all 5 checks passed)',
+      '  --json           Output machine-readable JSON report',
+      '  --help           Show this help message',
     ].join('\n'),
   );
 }
@@ -32,12 +33,15 @@ function printUsage() {
 function parseCliArgs(argv) {
   const files = [];
   let fix = false;
+  let requireAudit = false;
   let json = false;
   let help = false;
 
   for (const arg of argv) {
     if (arg === '--fix') {
       fix = true;
+    } else if (arg === '--require-audit') {
+      requireAudit = true;
     } else if (arg === '--json') {
       json = true;
     } else if (arg === '--help' || arg === '-h') {
@@ -49,7 +53,7 @@ function parseCliArgs(argv) {
     }
   }
 
-  return { files, fix, json, help };
+  return { files, fix, requireAudit, json, help };
 }
 
 const DANGEROUS_HTML_RE =
@@ -266,7 +270,7 @@ async function main() {
 
     const { UnitV2Schema, UnitV3Schema } = schemaMod;
     const { migrateUnitV2ToV3 } = migrateMod;
-    const { lintUnit, autoFixUnit } = linterMod;
+    const { lintUnit, autoFixUnit, evaluateQualityAudit } = linterMod;
     const { sanitizeHtmlPreservingMath, sanitizeSvg } = sanitizeMod;
 
     const results = [];
@@ -285,6 +289,15 @@ async function main() {
         appliedFixes: [],
         schemaErrors: [],
         issues: [],
+        qualityAudit: {
+          present: false,
+          passedAll5: false,
+          isIndependentBlind: false,
+          passedCount: 0,
+          totalChecks: 5,
+          auditedAt: null,
+          summary: null,
+        },
         summary: {
           errorCount: 0,
           warningCount: 0,
@@ -363,13 +376,57 @@ async function main() {
         sanitizeHtmlPreservingMath,
         sanitizeSvg,
       );
+      const auditStatus = evaluateQualityAudit(unitV3);
+      result.qualityAudit = {
+        present: auditStatus.present,
+        passedAll5: auditStatus.passedAll5,
+        isIndependentBlind: auditStatus.isIndependentBlind,
+        passedCount: auditStatus.passedCount,
+        totalChecks: auditStatus.totalChecks,
+        auditedAt: auditStatus.audit?.audited_at ?? null,
+        summary: auditStatus.audit?.summary ?? null,
+      };
 
-      const allIssues = [...lintReport.issues, ...securityIssues];
-      const errorCount = lintReport.errorCount + securityIssues.length;
+      const auditGateIssues = [];
+      if (options.requireAudit) {
+        if (!auditStatus.present) {
+          auditGateIssues.push({
+            ruleId: 'quality_audit_required',
+            severity: 'error',
+            field: 'quality_audit',
+            message:
+              '--require-audit が指定されていますが、Stage 3 の独立査読記録（quality_audit）が未記入です。',
+            autoFixable: false,
+          });
+        } else if (!auditStatus.isIndependentBlind) {
+          auditGateIssues.push({
+            ruleId: 'quality_audit_required',
+            severity: 'error',
+            field: 'quality_audit.auditor_mode',
+            message:
+              'Stage 3 独立査読では auditor_mode="independent_blind"（作問履歴を見ないブラインド査読）が必須です。',
+            autoFixable: false,
+          });
+        } else if (!auditStatus.passedAll5) {
+          auditGateIssues.push({
+            ruleId: 'quality_audit_required',
+            severity: 'error',
+            field: 'quality_audit.checks',
+            message: `Stage 3 独立査読の5項目が全合格していません（合格 ${auditStatus.passedCount}/5）。`,
+            autoFixable: false,
+          });
+        }
+      }
+
+      const allIssues = [...lintReport.issues, ...securityIssues, ...auditGateIssues];
+      const errorCount = lintReport.errorCount + securityIssues.length + auditGateIssues.length;
       const warningCount = lintReport.warningCount;
       const infoCount = lintReport.infoCount;
       const autoFixableCount = lintReport.autoFixableCount + securityIssues.length;
-      const score = Math.max(0, lintReport.score - securityIssues.length * 15);
+      const score = Math.max(
+        0,
+        lintReport.score - securityIssues.length * 15 - auditGateIssues.length * 15,
+      );
 
       result.score = score;
       result.issues = allIssues;
@@ -398,8 +455,13 @@ async function main() {
           : r.schemaVersion
             ? `v${r.schemaVersion}`
             : 'unknown';
+        const auditTag = r.qualityAudit.present
+          ? r.qualityAudit.passedAll5 && r.qualityAudit.isIndependentBlind
+            ? ' [Audit: 5/5 Verified]'
+            : ` [Audit: ${r.qualityAudit.passedCount}/5]`
+          : '';
         console.log(
-          `[${statusLabel}] ${r.file} (${verLabel}${r.unitId ? `, unit_id=${r.unitId}` : ''}) Score: ${r.score}/100`,
+          `[${statusLabel}] ${r.file} (${verLabel}${r.unitId ? `, unit_id=${r.unitId}` : ''}) Score: ${r.score}/100${auditTag}`,
         );
 
         if (r.fixed && r.appliedFixes.length > 0) {

@@ -33,6 +33,7 @@ export interface SyncConfigStored {
   repo?: string;
   branch?: string;
   gistId?: string;
+  autoSyncEnabled?: boolean;
 }
 
 export interface SyncRuntimeConfig extends SyncConfigStored {
@@ -199,6 +200,7 @@ export async function saveSyncConfig(
     repo: config.repo?.trim() || undefined,
     branch: config.branch?.trim() || undefined,
     gistId: config.gistId?.trim() || undefined,
+    autoSyncEnabled: config.autoSyncEnabled ?? true,
   });
   await setSyncMetaValue('syncConfig', clean, dbInstance, nowMs);
   return clean;
@@ -1018,6 +1020,7 @@ export class AutoSyncScheduler {
         const config = await getSyncConfig(this.dbInstance);
         const token = getStoredSyncToken();
         if (config.provider === 'none' || !token) return null;
+        if (config.autoSyncEnabled === false) return null;
         return await syncNow({}, this.dbInstance);
       } catch {
         return null;
@@ -1028,4 +1031,10 @@ export class AutoSyncScheduler {
 
     return this.inFlight;
   }
+}
+
+export const sharedAutoSyncScheduler = new AutoSyncScheduler(db);
+
+export function scheduleAutoSync(): void {
+  sharedAutoSyncScheduler.scheduleSync();
 }

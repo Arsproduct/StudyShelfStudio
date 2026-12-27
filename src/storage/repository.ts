@@ -234,6 +234,58 @@ export async function upsertUnitsBulk(
   return { bookCount: touchedBooks.size, unitCount: validatedUnits.length };
 }
 
+export async function updateBookMetadata(
+  bookId: string,
+  patch: {
+    title?: string;
+    shortTitle?: string;
+    themeColor?: string;
+  },
+  nowMs: number = Date.now(),
+  dbInstance: StudyShelfDB = db,
+): Promise<BookRecord> {
+  return dbInstance.transaction('rw', [dbInstance.books, dbInstance.units], async () => {
+    const existing = await dbInstance.books.get(bookId);
+    if (!existing || existing.deletedAt !== null) {
+      throw new Error(`書籍が見つかりません: ${bookId}`);
+    }
+
+    const nextTitle = patch.title?.trim() || existing.title;
+    const nextShortTitle = patch.shortTitle?.trim() || existing.shortTitle;
+    const nextThemeColor = patch.themeColor?.trim() || existing.themeColor;
+
+    const updatedBook: BookRecord = {
+      ...existing,
+      title: nextTitle,
+      shortTitle: nextShortTitle,
+      themeColor: nextThemeColor,
+      updatedAt: nowMs,
+    };
+    await dbInstance.books.put(updatedBook);
+
+    // Keep embedded book metadata in each active unit consistent for exports & sync
+    const units = await dbInstance.units.where('bookId').equals(bookId).toArray();
+    for (const u of units) {
+      if (u.deletedAt !== null) continue;
+      await dbInstance.units.put({
+        ...u,
+        updatedAt: nowMs,
+        data: {
+          ...u.data,
+          book: {
+            ...u.data.book,
+            title: nextTitle,
+            short_title: nextShortTitle,
+            theme_color: nextThemeColor,
+          },
+        },
+      });
+    }
+
+    return updatedBook;
+  });
+}
+
 export async function softDeleteBook(
   bookId: string,
   nowMs: number = Date.now(),

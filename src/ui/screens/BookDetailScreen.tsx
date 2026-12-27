@@ -13,6 +13,7 @@ import {
   ChevronUp,
   Clock,
   Crown,
+  Edit3,
   Gauge,
   Play,
   ShieldCheck,
@@ -188,10 +189,24 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
   const openLecture = useAppStore((s) => s.openLecture);
   const startUnitQuiz = useAppStore((s) => s.startUnitQuiz);
   const startAssessmentQuiz = useAppStore((s) => s.startAssessmentQuiz);
+  const setEditingQuestion = useAppStore((s) => s.setEditingQuestion);
   const [selectedCatCount, setSelectedCatCount] = useState<number>(10);
   const [collapsedChapters, setCollapsedChapters] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  const [expandedQuestionUnits, setExpandedQuestionUnits] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+
+  const toggleUnitQuestions = (unitId: string) => {
+    playTapSound();
+    setExpandedQuestionUnits((prev) => {
+      const next = new Set(prev);
+      if (next.has(unitId)) next.delete(unitId);
+      else next.add(unitId);
+      return next;
+    });
+  };
 
   const liveData = useLiveQuery(async () => {
     const [book, units, bookScore, reviewCards, completedLectures] =
@@ -726,6 +741,73 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                                       </span>
                                     </button>
                                   </div>
+
+                                  {/* Inline Question Management Drawer (Opens QuestionEditorModal) */}
+                                  {qCount > 0 && (
+                                    <div className="pt-1 border-t border-border/70">
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleUnitQuestions(unitRec.unitId)}
+                                        aria-expanded={expandedQuestionUnits.has(unitRec.unitId)}
+                                        className="w-full min-h-[38px] px-1 flex items-center justify-between text-xs font-semibold text-ink-muted hover:text-brand transition-colors"
+                                      >
+                                        <span className="inline-flex items-center gap-1.5">
+                                          <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                                          <span>問題一覧・インライン編集（{qCount}問）</span>
+                                        </span>
+                                        {expandedQuestionUnits.has(unitRec.unitId) ? (
+                                          <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                                        ) : (
+                                          <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                                        )}
+                                      </button>
+
+                                      {expandedQuestionUnits.has(unitRec.unitId) && (
+                                        <div className="mt-2 space-y-1.5">
+                                          {u.questions.map((q, qIdx) => (
+                                            <div
+                                              key={q.question_id}
+                                              className="rounded-xl bg-elevated/80 border border-border px-3 py-2 flex items-center justify-between gap-2"
+                                            >
+                                              <div className="min-w-0 flex-1 space-y-0.5">
+                                                <div className="flex items-center gap-1.5 text-[10px] text-ink-muted flex-wrap tabular-nums">
+                                                  <span className="font-bold text-ink">
+                                                    Q{qIdx + 1}
+                                                  </span>
+                                                  <span className="px-1.5 py-0.5 rounded bg-surface border border-border font-semibold">
+                                                    Lv.{Math.round(q.difficulty)}
+                                                  </span>
+                                                  {q.concept_tag && (
+                                                    <span className="truncate max-w-[140px]">
+                                                      #{q.concept_tag}
+                                                    </span>
+                                                  )}
+                                                </div>
+                                                <div className="text-xs text-ink line-clamp-1">
+                                                  <MathText html={q.prompt_html} inline />
+                                                </div>
+                                              </div>
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  playTapSound();
+                                                  hapticTap();
+                                                  setEditingQuestion({
+                                                    unitId: unitRec.unitId,
+                                                    questionId: q.question_id,
+                                                  });
+                                                }}
+                                                className="min-h-[38px] px-2.5 rounded-lg border border-border bg-surface hover:border-brand/50 text-xs font-bold text-brand inline-flex items-center gap-1 shrink-0"
+                                              >
+                                                <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                                                <span>編集</span>
+                                              </button>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
                                 </article>
                               </div>
                             );

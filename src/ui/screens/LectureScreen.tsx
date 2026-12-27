@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { db } from '../../storage/db';
 import { markLectureCompleted, updateAppSettings } from '../../storage/repository';
+import { scheduleAutoSync } from '../../storage/syncEngine';
 import {
   DEFAULT_APP_SETTINGS,
   type LectureCardV3,
@@ -366,6 +367,7 @@ export function LectureScreen({
     stopTts();
     try {
       const result = await markLectureCompleted(unitId, bookId, cards.length);
+      scheduleAutoSync();
       playCelebrateSound();
       hapticSuccess();
       if (!result.alreadyCompleted && result.xpEarned > 0) {

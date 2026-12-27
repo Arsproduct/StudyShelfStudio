@@ -1,0 +1,895 @@
+// Analytics & Tools Hub Screen
+// - Quick 1-Tap Access to Material Workflow Studio & Sync/Backup/Settings
+// - GitHub Grass-Style Learning Calendar Heatmap (Light/Dark + Interactive Day Tooltip + 390px overflow-safe)
+// - Concept Tag Weakness Chart & Book-Level Weakness Chart -> Direct 1-Tap Weakness Quiz Launch
+
+import { useMemo, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { motion } from 'motion/react';
+import {
+  ArrowRight,
+  BarChart3,
+  BookOpen,
+  CalendarDays,
+  ChevronRight,
+  Clock,
+  FileJson2,
+  Flame,
+  Play,
+  Settings,
+  Snowflake,
+  Target,
+  TrendingUp,
+  Trophy,
+} from 'lucide-react';
+import { db } from '../../storage/db';
+import {
+  DEFAULT_APP_SETTINGS,
+  type DailyStat,
+  type ReviewCard,
+} from '../../domain/schema';
+import { FSRS_STATE, getCardRetrievability } from '../../domain/fsrs';
+import {
+  evaluateStreak,
+  formatLocalDateKey,
+  getLevelFromXp,
+  parseDateKeyToUtcDayNumber,
+  utcDayNumberToDateKey,
+} from '../../domain/gamification';
+import { useAppStore } from '../../store/useAppStore';
+import { SyncStatusBadge } from '../components/SyncStatusBadge';
+import { TierBadge } from '../components/TierBadge';
+import { playTapSound } from '../../platform/sound';
+import { hapticTap } from '../../platform/haptics';
+
+interface HeatmapCell {
+  dateKey: string;
+  monthLabel: string | null;
+  dayOfWeek: number; // 0 (Sun) .. 6 (Sat)
+  answered: number;
+  correct: number;
+  lectures: number;
+  xp: number;
+  freezeUsed: boolean;
+  level: 0 | 1 | 2 | 3 | 4;
+  isToday: boolean;
+  isFuture: boolean;
+}
+
+interface ConceptWeaknessItem {
+  tag: string;
+  questionIds: string[];
+  totalQuestions: number;
+  attemptedCount: number;
+  accuracyPct: number | null;
+  avgRetentionPct: number | null;
+  weaknessScore: number; // lower = weaker
+  primaryBookId?: string;
+}
+
+interface BookAnalyticsItem {
+  bookId: string;
+  shortTitle: string;
+  title: string;
+  themeColor: string;
+  score: number;
+  tier: import('../../domain/schema').TierName;
+  totalQuestions: number;
+  attemptedCount: number;
+  accuracyPct: number | null;
+  avgRetentionPct: number | null;
+  weakestQuestionIds: string[];
+}
+
+const HEATMAP_WEEKS = 16; // 112 days (~4 months)
+const WEEKDAY_LABELS = ['日', '月', '火', '水', '木', '金', '土'] as const;
+
+function getHeatLevel(answered: number, goal: number): 0 | 1 | 2 | 3 | 4 {
+  if (answered <= 0) return 0;
+  const ratio = answered / Math.max(1, goal);
+  if (ratio < 0.4) return 1;
+  if (ratio < 0.9) return 2;
+  if (ratio < 1.6) return 3;
+  return 4;
+}
+
+const HEAT_CELL_CLASSES: Record<0 | 1 | 2 | 3 | 4, string> = {
+  0: 'bg-slate-200/80 dark:bg-slate-800/90 border-slate-300/60 dark:border-slate-700/80',
+  1: 'bg-emerald-200 dark:bg-emerald-950 border-emerald-300/80 dark:border-emerald-800',
+  2: 'bg-emerald-400 dark:bg-emerald-800 border-emerald-500/70 dark:border-emerald-700',
+  3: 'bg-emerald-500 dark:bg-emerald-600 border-emerald-600/80 dark:border-emerald-500',
+  4: 'bg-emerald-700 dark:bg-emerald-400 border-emerald-800/80 dark:border-emerald-300',
+};
+
+function formatDurationMinutes(ms: number): string {
+  const totalMin = Math.round(ms / 60_000);
+  if (totalMin < 60) return `${totalMin}分`;
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return m > 0 ? `${h}時間${m}分` : `${h}時間`;
+}
+
+function formatJapaneseDate(dateKey: string): string {
+  const parts = dateKey.split('-').map(Number);
+  if (parts.length !== 3) return dateKey;
+  const d = new Date(parts[0]!, parts[1]! - 1, parts[2]!);
+  return `${parts[0]}年${parts[1]}月${parts[2]}日(${WEEKDAY_LABELS[d.getDay()] ?? ''})`;
+}
+
+export function AnalyticsScreen() {
+  const openWorkflow = useAppStore((s) => s.openWorkflow);
+  const openSettings = useAppStore((s) => s.openSettings);
+  const openBook = useAppStore((s) => s.openBook);
+  const startWeaknessQuiz = useAppStore((s) => s.startWeaknessQuiz);
+
+  const [selectedDateKey, setSelectedDateKey] = useState<string>(() =>
+    formatLocalDateKey(new Date()),
+  );
+  const [weaknessBookFilter, setWeaknessBookFilter] = useState<string>('all');
+
+  const liveData = useLiveQuery(async () => {
+    const [books, units, reviewCards, studyLogs, dailyStats, bookScores, settingsRec] =
+      await Promise.all([
+        db.books.toArray(),
+        db.units.toArray(),
+        db.reviewCards.toArray(),
+        db.studyLogs.toArray(),
+        db.dailyStats.toArray(),
+        db.bookScores.toArray(),
+        db.settings.get('app'),
+      ]);
+
+    return {
+      books: books
+        .filter((b) => b.deletedAt === null)
+        .sort((a, b) => b.updatedAt - a.updatedAt),
+      units: units.filter((u) => u.deletedAt === null),
+      reviewCards,
+      studyLogs,
+      dailyStats,
+      bookScores,
+      settings: settingsRec?.value
+        ? { ...DEFAULT_APP_SETTINGS, ...settingsRec.value }
+        : DEFAULT_APP_SETTINGS,
+    };
+  }, []);
+
+  const analytics = useMemo(() => {
+    if (!liveData) return null;
+    const { books, units, reviewCards, studyLogs, dailyStats, bookScores, settings } =
+      liveData;
+
+    const nowMs = Date.now();
+    const todayDate = new Date(nowMs);
+    const todayKey = formatLocalDateKey(todayDate);
+    const todayDayNum = parseDateKeyToUtcDayNumber(todayKey);
+    const todayDow = todayDate.getDay(); // 0..6
+
+    const statMap = new Map<string, DailyStat>(dailyStats.map((s) => [s.date, s]));
+    const cardMap = new Map<string, ReviewCard>(reviewCards.map((c) => [c.questionId, c]));
+    const scoreMap = new Map(bookScores.map((s) => [s.bookId, s]));
+
+    // 1. Overall KPIs
+    const totalAnswered = dailyStats.reduce((s, d) => s + d.questionsAnswered, 0);
+    const totalCorrect = dailyStats.reduce((s, d) => s + d.correctCount, 0);
+    const overallAccuracyPct =
+      totalAnswered > 0 ? Math.round((totalCorrect / totalAnswered) * 100) : null;
+    const totalXp = dailyStats.reduce((s, d) => s + d.xpEarned, 0);
+    const levelInfo = getLevelFromXp(totalXp);
+    const totalStudyMs = dailyStats.reduce((s, d) => s + d.studyTimeMs, 0);
+    const streakInfo = evaluateStreak(
+      dailyStats,
+      todayKey,
+      settings.streakFreezes,
+    );
+
+    // 2. Build 16-week GitHub Grass Heatmap (columns = weeks, rows = Sun..Sat)
+    const endDayNum = todayDayNum + (6 - todayDow); // Saturday of current week
+    const totalDays = HEATMAP_WEEKS * 7;
+    const startDayNum = endDayNum - totalDays + 1;
+
+    const weeks: HeatmapCell[][] = [];
+    const cellByDate = new Map<string, HeatmapCell>();
+    let lastMonthSeen = -1;
+
+    for (let w = 0; w < HEATMAP_WEEKS; w += 1) {
+      const col: HeatmapCell[] = [];
+      for (let dow = 0; dow < 7; dow += 1) {
+        const dayNum = startDayNum + w * 7 + dow;
+        const dateKey = utcDayNumberToDateKey(dayNum);
+        const stat = statMap.get(dateKey);
+        const monthNum = Number(dateKey.slice(5, 7));
+        const isFirstRowOfNewMonth = dow === 0 && monthNum !== lastMonthSeen;
+        if (isFirstRowOfNewMonth) {
+          lastMonthSeen = monthNum;
+        }
+        const answered = stat?.questionsAnswered ?? 0;
+        const cell: HeatmapCell = {
+          dateKey,
+          monthLabel: isFirstRowOfNewMonth ? `${monthNum}月` : null,
+          dayOfWeek: dow,
+          answered,
+          correct: stat?.correctCount ?? 0,
+          lectures: stat?.lecturesCompleted ?? 0,
+          xp: stat?.xpEarned ?? 0,
+          freezeUsed: Boolean(stat?.freezeUsed),
+          level: dayNum > todayDayNum ? 0 : getHeatLevel(answered, settings.dailyGoal),
+          isToday: dateKey === todayKey,
+          isFuture: dayNum > todayDayNum,
+        };
+        col.push(cell);
+        cellByDate.set(dateKey, cell);
+      }
+      weeks.push(col);
+    }
+
+    const activeDaysLast112 = Array.from(cellByDate.values()).filter(
+      (c) => !c.isFuture && (c.answered > 0 || c.lectures > 0),
+    ).length;
+
+    // 3. Per-question accuracy aggregation from studyLogs + ReviewCard
+    const logStatsByQuestion = new Map<
+      string,
+      { attempts: number; correct: number }
+    >();
+    for (const log of studyLogs) {
+      const acc = logStatsByQuestion.get(log.questionId) ?? { attempts: 0, correct: 0 };
+      acc.attempts += 1;
+      if (log.isCorrect) acc.correct += 1;
+      logStatsByQuestion.set(log.questionId, acc);
+    }
+
+    // 4. Concept Tag Weakness Analysis
+    const conceptMap = new Map<
+      string,
+      {
+        questionIds: string[];
+        attempted: number;
+        attemptsSum: number;
+        correctSum: number;
+        retentionSum: number;
+        retentionCount: number;
+        bookIds: Set<string>;
+      }
+    >();
+
+    for (const u of units) {
+      if (weaknessBookFilter !== 'all' && u.bookId !== weaknessBookFilter) continue;
+      for (const q of u.data.questions) {
+        const tag = q.concept_tag.trim() || '未分類';
+        const acc = conceptMap.get(tag) ?? {
+          questionIds: [],
+          attempted: 0,
+          attemptsSum: 0,
+          correctSum: 0,
+          retentionSum: 0,
+          retentionCount: 0,
+          bookIds: new Set<string>(),
+        };
+        acc.questionIds.push(q.question_id);
+        acc.bookIds.add(u.bookId);
+
+        const card = cardMap.get(q.question_id);
+        const logStat = logStatsByQuestion.get(q.question_id);
+        const attempts = Math.max(card?.totalAttempts ?? 0, logStat?.attempts ?? 0);
+        const correct = Math.max(card?.totalCorrect ?? 0, logStat?.correct ?? 0);
+
+        if (attempts > 0) {
+          acc.attempted += 1;
+          acc.attemptsSum += attempts;
+          acc.correctSum += Math.min(attempts, correct);
+        }
+        if (card && !(card.state === FSRS_STATE.New && card.reps === 0)) {
+          acc.retentionSum += getCardRetrievability(card, nowMs);
+          acc.retentionCount += 1;
+        }
+        conceptMap.set(tag, acc);
+      }
+    }
+
+    const conceptWeaknesses: ConceptWeaknessItem[] = Array.from(conceptMap.entries())
+      .map(([tag, acc]) => {
+        const accuracyPct =
+          acc.attemptsSum > 0
+            ? Math.round((acc.correctSum / acc.attemptsSum) * 100)
+            : null;
+        const avgRetentionPct =
+          acc.retentionCount > 0
+            ? Math.round((acc.retentionSum / acc.retentionCount) * 100)
+            : null;
+
+        // Composite weakness score: lower means more urgent to practice
+        const weaknessScore =
+          accuracyPct !== null && avgRetentionPct !== null
+            ? Math.round(accuracyPct * 0.55 + avgRetentionPct * 0.45)
+            : accuracyPct !== null
+              ? accuracyPct
+              : avgRetentionPct !== null
+                ? avgRetentionPct
+                : 101; // Unattempted goes after attempted weak items
+
+        return {
+          tag,
+          questionIds: acc.questionIds,
+          totalQuestions: acc.questionIds.length,
+          attemptedCount: acc.attempted,
+          accuracyPct,
+          avgRetentionPct,
+          weaknessScore,
+          primaryBookId: acc.bookIds.size === 1 ? Array.from(acc.bookIds)[0] : undefined,
+        };
+      })
+      .sort((a, b) => {
+        if (a.weaknessScore !== b.weaknessScore) {
+          return a.weaknessScore - b.weaknessScore;
+        }
+        return b.totalQuestions - a.totalQuestions;
+      });
+
+    // 5. Book-Level Analytics & Weakest Questions per Book
+    const bookAnalytics: BookAnalyticsItem[] = books.map((book) => {
+      const bookUnits = units.filter((u) => u.bookId === book.bookId);
+      const scoredQuestions: Array<{ id: string; score: number }> = [];
+      let attemptedCount = 0;
+      let attemptsSum = 0;
+      let correctSum = 0;
+      let retentionSum = 0;
+      let retentionCount = 0;
+
+      for (const u of bookUnits) {
+        for (const q of u.data.questions) {
+          const card = cardMap.get(q.question_id);
+          const logStat = logStatsByQuestion.get(q.question_id);
+          const attempts = Math.max(card?.totalAttempts ?? 0, logStat?.attempts ?? 0);
+          const correct = Math.max(card?.totalCorrect ?? 0, logStat?.correct ?? 0);
+
+          let qWeakScore = 80; // Unattempted fallback
+          if (attempts > 0) {
+            attemptedCount += 1;
+            attemptsSum += attempts;
+            correctSum += Math.min(attempts, correct);
+            const accRate = Math.min(1, correct / attempts);
+            const r =
+              card && !(card.state === FSRS_STATE.New && card.reps === 0)
+                ? getCardRetrievability(card, nowMs)
+                : accRate;
+            qWeakScore = accRate * 55 + r * 45;
+          }
+          if (card && !(card.state === FSRS_STATE.New && card.reps === 0)) {
+            retentionSum += getCardRetrievability(card, nowMs);
+            retentionCount += 1;
+          }
+          scoredQuestions.push({ id: q.question_id, score: qWeakScore });
+        }
+      }
+
+      scoredQuestions.sort((a, b) => a.score - b.score);
+      const scoreRec = scoreMap.get(book.bookId);
+
+      return {
+        bookId: book.bookId,
+        shortTitle: book.shortTitle,
+        title: book.title,
+        themeColor: book.themeColor,
+        score: scoreRec?.score ?? 0,
+        tier: scoreRec?.tier ?? 'Unranked',
+        totalQuestions: scoredQuestions.length,
+        attemptedCount,
+        accuracyPct:
+          attemptsSum > 0 ? Math.round((correctSum / attemptsSum) * 100) : null,
+        avgRetentionPct:
+          retentionCount > 0
+            ? Math.round((retentionSum / retentionCount) * 100)
+            : null,
+        weakestQuestionIds: scoredQuestions.slice(0, 10).map((q) => q.id),
+      };
+    });
+
+    return {
+      todayKey,
+      books,
+      totalAnswered,
+      overallAccuracyPct,
+      totalXp,
+      levelInfo,
+      totalStudyMs,
+      streakInfo,
+      weeks,
+      cellByDate,
+      activeDaysLast112,
+      conceptWeaknesses,
+      bookAnalytics,
+    };
+  }, [liveData, weaknessBookFilter]);
+
+  if (!analytics) {
+    return (
+      <div className="px-4 pt-5 pb-nav-safe sm:px-6 max-w-4xl mx-auto space-y-4">
+        <div className="h-10 w-44 rounded-xl bg-surface border border-border animate-pulse" />
+        <div className="h-28 rounded-2xl bg-surface border border-border animate-pulse" />
+        <div className="h-44 rounded-2xl bg-surface border border-border animate-pulse" />
+      </div>
+    );
+  }
+
+  const activeCell =
+    analytics.cellByDate.get(selectedDateKey) ??
+    analytics.cellByDate.get(analytics.todayKey) ??
+    null;
+
+  return (
+    <div className="px-4 pt-4 pb-nav-safe sm:px-6 sm:pt-6 max-w-4xl mx-auto space-y-5">
+      {/* Header */}
+      <header className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand">
+            <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Analytics &amp; Studio</span>
+          </div>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink mt-0.5">
+            分析・ツール
+          </h1>
+        </div>
+        <SyncStatusBadge compact />
+      </header>
+
+      {/* Studio Quick Access Cards (1-Tap to Material Workflow & Settings) */}
+      <section aria-label="ツールショートカット" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <button
+          type="button"
+          onClick={() => {
+            playTapSound();
+            hapticTap();
+            openWorkflow('import');
+          }}
+          className="card-editorial rounded-2xl p-4 text-left hover:border-brand/50 transition-colors flex items-center gap-3.5 min-h-[76px]"
+        >
+          <div className="h-11 w-11 rounded-xl bg-brand-soft text-brand flex items-center justify-center shrink-0">
+            <FileJson2 className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-bold text-ink flex items-center gap-1.5">
+              <span>教材ワークフロー</span>
+              <span className="px-1.5 py-0.5 rounded-md bg-brand-soft text-brand text-[10px] font-bold">
+                v3.0
+              </span>
+            </div>
+            <p className="text-xs text-ink-muted mt-0.5 truncate">
+              JSON取込・悪問検品・分割結合・スキル生成
+            </p>
+          </div>
+          <ChevronRight className="h-5 w-5 text-ink-subtle shrink-0" aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            playTapSound();
+            hapticTap();
+            openSettings();
+          }}
+          className="card-editorial rounded-2xl p-4 text-left hover:border-brand/50 transition-colors flex items-center gap-3.5 min-h-[76px]"
+        >
+          <div className="h-11 w-11 rounded-xl bg-elevated text-ink border border-border flex items-center justify-center shrink-0">
+            <Settings className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-bold text-ink">同期・バックアップ・設定</div>
+            <p className="text-xs text-ink-muted mt-0.5 truncate">
+              GitHub分割同期・QR引き継ぎ・SHA-256保護
+            </p>
+          </div>
+          <ChevronRight className="h-5 w-5 text-ink-subtle shrink-0" aria-hidden="true" />
+        </button>
+      </section>
+
+      {/* Overall KPI Strip */}
+      <section className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div className="card-editorial rounded-2xl p-3.5 space-y-1">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted">
+            <Target className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
+            <span>累計解答 / 正答率</span>
+          </div>
+          <div className="text-lg sm:text-xl font-extrabold text-ink tabular-nums">
+            {analytics.totalAnswered}問
+          </div>
+          <div className="text-[11px] font-semibold text-success tabular-nums">
+            {analytics.overallAccuracyPct !== null
+              ? `正答率 ${analytics.overallAccuracyPct}%`
+              : '演習待ち'}
+          </div>
+        </div>
+
+        <div className="card-editorial rounded-2xl p-3.5 space-y-1">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted">
+            <Flame className="h-3.5 w-3.5 text-warning" aria-hidden="true" />
+            <span>連続学習</span>
+          </div>
+          <div className="text-lg sm:text-xl font-extrabold text-ink tabular-nums">
+            {analytics.streakInfo.currentStreak}日
+          </div>
+          <div className="text-[11px] font-semibold text-ink-muted inline-flex items-center gap-1 tabular-nums">
+            <Snowflake className="h-3 w-3 text-sky-500" aria-hidden="true" />
+            <span>フリーズ {analytics.streakInfo.freezesAvailable}/2</span>
+          </div>
+        </div>
+
+        <div className="card-editorial rounded-2xl p-3.5 space-y-1">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted">
+            <Trophy className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
+            <span>レベル / XP</span>
+          </div>
+          <div className="text-lg sm:text-xl font-extrabold text-ink tabular-nums">
+            Lv.{analytics.levelInfo.level}
+          </div>
+          <div className="text-[11px] font-semibold text-ink-muted tabular-nums">
+            {analytics.totalXp.toLocaleString()} XP
+          </div>
+        </div>
+
+        <div className="card-editorial rounded-2xl p-3.5 space-y-1">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted">
+            <Clock className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
+            <span>累計学習時間</span>
+          </div>
+          <div className="text-lg sm:text-xl font-extrabold text-ink tabular-nums">
+            {formatDurationMinutes(analytics.totalStudyMs)}
+          </div>
+          <div className="text-[11px] font-semibold text-ink-muted tabular-nums">
+            直近16週 {analytics.activeDaysLast112}日活動
+          </div>
+        </div>
+      </section>
+
+      {/* GitHub Grass-Style Learning Calendar Heatmap */}
+      <motion.section
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="card-editorial rounded-2xl p-4 sm:p-5 space-y-3.5"
+      >
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <CalendarDays className="h-4 w-4 text-success shrink-0" aria-hidden="true" />
+            <h2 className="text-sm sm:text-base font-bold text-ink">
+              学習カレンダー（直近16週間）
+            </h2>
+          </div>
+
+          {/* Intensity Legend */}
+          <div className="flex items-center gap-1.5 text-[10px] font-medium text-ink-muted">
+            <span>少</span>
+            {([0, 1, 2, 3, 4] as const).map((lv) => (
+              <span
+                key={lv}
+                className={`h-3 w-3 rounded-[3px] border ${HEAT_CELL_CLASSES[lv]}`}
+                aria-hidden="true"
+              />
+            ))}
+            <span>多</span>
+          </div>
+        </div>
+
+        {/* Scrollable Grid Container (Zero overflow at 390px) */}
+        <div className="overflow-x-auto scroll-thin pb-1 -mx-1 px-1">
+          <div className="inline-flex gap-1.5 min-w-max">
+            {/* Weekday Labels */}
+            <div className="flex flex-col gap-1 pt-5 pr-1 text-[10px] font-semibold text-ink-subtle select-none">
+              {WEEKDAY_LABELS.map((w, idx) => (
+                <span
+                  key={w}
+                  className="h-3.5 leading-[14px] text-right"
+                  style={{ opacity: idx % 2 === 1 ? 1 : 0.45 }}
+                >
+                  {w}
+                </span>
+              ))}
+            </div>
+
+            {/* Week Columns */}
+            <div className="flex gap-1">
+              {analytics.weeks.map((week, wIdx) => {
+                const headerLabel = week.find((c) => c.monthLabel)?.monthLabel ?? '';
+                return (
+                  <div key={wIdx} className="flex flex-col gap-1">
+                    <div className="h-4 text-[10px] font-semibold text-ink-muted whitespace-nowrap leading-4">
+                      {headerLabel}
+                    </div>
+                    {week.map((cell) => {
+                      const isSelected = cell.dateKey === selectedDateKey;
+                      return (
+                        <button
+                          key={cell.dateKey}
+                          type="button"
+                          disabled={cell.isFuture}
+                          onClick={() => {
+                            playTapSound();
+                            setSelectedDateKey(cell.dateKey);
+                          }}
+                          title={`${cell.dateKey}: ${cell.answered}問解答 / ${cell.xp} XP`}
+                          aria-label={`${cell.dateKey} 解答${cell.answered}問`}
+                          className={`h-3.5 w-3.5 rounded-[3px] border transition-transform ${
+                            cell.isFuture
+                              ? 'opacity-20 bg-elevated border-border cursor-default'
+                              : `${HEAT_CELL_CLASSES[cell.level]} hover:scale-125`
+                          } ${
+                            isSelected
+                              ? 'ring-2 ring-brand ring-offset-1 ring-offset-surface'
+                              : cell.isToday
+                                ? 'ring-1 ring-ink/50'
+                                : ''
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Selected Day Tooltip Detail Bar */}
+        {activeCell && (
+          <div className="rounded-xl bg-elevated border border-border px-3.5 py-2.5 flex items-center justify-between gap-2 flex-wrap text-xs">
+            <div className="font-bold text-ink flex items-center gap-2">
+              <span>{formatJapaneseDate(activeCell.dateKey)}</span>
+              {activeCell.isToday && (
+                <span className="px-1.5 py-0.5 rounded-md bg-brand-soft text-brand text-[10px] font-bold">
+                  今日
+                </span>
+              )}
+              {activeCell.freezeUsed && (
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300 text-[10px] font-bold">
+                  <Snowflake className="h-3 w-3" aria-hidden="true" />
+                  フリーズ保護
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-3 text-ink-muted tabular-nums flex-wrap">
+              <span>
+                解答 <strong className="text-ink">{activeCell.answered}</strong>問
+                {activeCell.answered > 0
+                  ? `（正答率 ${Math.round((activeCell.correct / activeCell.answered) * 100)}%）`
+                  : ''}
+              </span>
+              {activeCell.lectures > 0 && (
+                <span>
+                  講義 <strong className="text-ink">{activeCell.lectures}</strong>単元
+                </span>
+              )}
+              <span className="font-bold text-brand">+{activeCell.xp} XP</span>
+            </div>
+          </div>
+        )}
+      </motion.section>
+
+      {/* Concept Tag Weakness Chart */}
+      <section className="card-editorial rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-base font-bold text-ink flex items-center gap-2">
+              <TrendingUp className="h-4 w-4 text-danger shrink-0" aria-hidden="true" />
+              <span>概念タグ別 弱点チャート</span>
+            </h2>
+            <p className="text-xs text-ink-muted mt-0.5">
+              タップすると、その概念タグの弱点集中演習をすぐ開始できます
+            </p>
+          </div>
+
+          {analytics.books.length > 1 && (
+            <select
+              aria-label="弱点チャートの書籍絞り込み"
+              value={weaknessBookFilter}
+              onChange={(e) => setWeaknessBookFilter(e.target.value)}
+              className="min-h-[44px] px-3 rounded-xl bg-elevated border border-border text-xs font-semibold text-ink focus:outline-none focus:border-brand"
+            >
+              <option value="all" className="bg-surface text-ink">
+                全書籍
+              </option>
+              {analytics.books.map((b) => (
+                <option key={b.bookId} value={b.bookId} className="bg-surface text-ink">
+                  {b.shortTitle}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        {analytics.conceptWeaknesses.length === 0 ? (
+          <p className="text-xs text-ink-muted py-4 text-center">
+            登録済みの問題がまだありません。教材を追加して演習を始めましょう。
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            {analytics.conceptWeaknesses.slice(0, 12).map((item) => {
+              const metricPct =
+                item.accuracyPct ?? item.avgRetentionPct ?? null;
+              const isWeak = metricPct !== null && metricPct < 70;
+              const isMid = metricPct !== null && metricPct >= 70 && metricPct < 85;
+              const barColor =
+                metricPct === null
+                  ? 'bg-border-strong'
+                  : isWeak
+                    ? 'bg-danger'
+                    : isMid
+                      ? 'bg-warning'
+                      : 'bg-success';
+
+              return (
+                <button
+                  key={item.tag}
+                  type="button"
+                  onClick={() => {
+                    playTapSound();
+                    hapticTap();
+                    startWeaknessQuiz(
+                      item.tag,
+                      item.questionIds.slice(0, 15),
+                      item.primaryBookId,
+                    );
+                  }}
+                  className="w-full min-h-[60px] p-3 rounded-xl bg-elevated/70 hover:bg-elevated border border-border hover:border-brand/40 text-left transition-colors space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex items-center gap-2">
+                      <span className="text-xs sm:text-sm font-bold text-ink truncate">
+                        {item.tag}
+                      </span>
+                      <span className="text-[11px] text-ink-muted shrink-0 tabular-nums">
+                        {item.totalQuestions}問
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 text-xs tabular-nums">
+                      <span
+                        className={`font-bold ${
+                          metricPct === null
+                            ? 'text-ink-subtle'
+                            : isWeak
+                              ? 'text-danger'
+                              : isMid
+                                ? 'text-warning'
+                                : 'text-success'
+                        }`}
+                      >
+                        {item.accuracyPct !== null
+                          ? `正答 ${item.accuracyPct}%`
+                          : '未演習'}
+                      </span>
+                      {item.avgRetentionPct !== null && (
+                        <span className="text-[11px] text-ink-muted hidden sm:inline">
+                          記憶率 {item.avgRetentionPct}%
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-brand">
+                        <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+                        演習
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Dual Visual Bar */}
+                  <div className="h-2 rounded-full bg-surface overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-[width] duration-300 ${barColor}`}
+                      style={{
+                        width: `${metricPct !== null ? Math.max(5, metricPct) : 0}%`,
+                      }}
+                    />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Book-Level Performance & Weakness Chart */}
+      <section className="card-editorial rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="flex items-center gap-2">
+          <BookOpen className="h-4 w-4 text-brand shrink-0" aria-hidden="true" />
+          <h2 className="text-sm sm:text-base font-bold text-ink">
+            書籍別 定着・弱点バランス
+          </h2>
+        </div>
+
+        {analytics.bookAnalytics.length === 0 ? (
+          <p className="text-xs text-ink-muted py-4 text-center">
+            登録されている書籍がありません。
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {analytics.bookAnalytics.map((book) => {
+              const coveragePct =
+                book.totalQuestions > 0
+                  ? Math.round((book.attemptedCount / book.totalQuestions) * 100)
+                  : 0;
+
+              return (
+                <div
+                  key={book.bookId}
+                  className="rounded-xl bg-elevated/70 border border-border p-3.5 space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playTapSound();
+                        openBook(book.bookId);
+                      }}
+                      className="min-w-0 text-left group flex items-center gap-2"
+                    >
+                      <span
+                        className="h-3 w-3 rounded-full shrink-0"
+                        style={{ backgroundColor: book.themeColor }}
+                        aria-hidden="true"
+                      />
+                      <span className="text-sm font-bold text-ink group-hover:text-brand transition-colors truncate">
+                        {book.shortTitle}
+                      </span>
+                      <ArrowRight
+                        className="h-3.5 w-3.5 text-ink-subtle group-hover:text-brand shrink-0"
+                        aria-hidden="true"
+                      />
+                    </button>
+
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-extrabold text-ink tabular-nums">
+                        {book.score} pt
+                      </span>
+                      <TierBadge tier={book.tier} size="sm" />
+                    </div>
+                  </div>
+
+                  {/* Metrics Row */}
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-lg bg-surface border border-border py-1.5 px-2">
+                      <div className="text-[10px] text-ink-muted font-medium">正答率</div>
+                      <div className="text-xs sm:text-sm font-extrabold text-ink tabular-nums">
+                        {book.accuracyPct !== null ? `${book.accuracyPct}%` : '--'}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-surface border border-border py-1.5 px-2">
+                      <div className="text-[10px] text-ink-muted font-medium">平均記憶率</div>
+                      <div className="text-xs sm:text-sm font-extrabold text-ink tabular-nums">
+                        {book.avgRetentionPct !== null ? `${book.avgRetentionPct}%` : '--'}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-surface border border-border py-1.5 px-2">
+                      <div className="text-[10px] text-ink-muted font-medium">演習網羅</div>
+                      <div className="text-xs sm:text-sm font-extrabold text-ink tabular-nums">
+                        {coveragePct}%
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Weakness Launch CTA */}
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={book.weakestQuestionIds.length === 0}
+                      onClick={() => {
+                        playTapSound();
+                        hapticTap();
+                        startWeaknessQuiz(
+                          `${book.shortTitle} 弱点`,
+                          book.weakestQuestionIds,
+                          book.bookId,
+                        );
+                      }}
+                      className="min-h-[44px] px-3.5 rounded-xl bg-brand-soft hover:bg-brand/15 border border-brand/30 text-brand text-xs font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-40"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                      <span className="tabular-nums">
+                        弱点集中演習（{book.weakestQuestionIds.length}問）
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

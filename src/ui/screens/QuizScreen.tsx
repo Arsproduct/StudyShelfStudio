@@ -31,6 +31,7 @@ import {
   recordAssessmentSession,
   recordQuestionAttempt,
 } from '../../storage/repository';
+import { scheduleAutoSync } from '../../storage/syncEngine';
 import {
   DEFAULT_APP_SETTINGS,
   type AppSettings,
@@ -639,8 +640,9 @@ export function QuizScreen({
           todayKey,
         ).completed;
 
-        // Tier 1 auto snapshot in background (non-blocking)
+        // Tier 1 auto snapshot + Tier 2 debounced auto-sync in background (non-blocking)
         void createLocalSnapshot('session_complete', db, nowMs).catch(() => {});
+        scheduleAutoSync();
 
         const totalXpEarned =
           nextItems.reduce((sum, i) => sum + i.xpEarned, 0) + perfectBonusXp;

@@ -36,6 +36,7 @@ interface ScreenAuditMetrics {
   buttonTruncationHits: string[];
   tabWidthViolations: string[];
   contrastViolations: string[];
+  heatmapViolations: string[];
   katexErrors: number;
   brokenSvgs: string[];
   consoleErrors: string[];
@@ -651,6 +652,7 @@ async function auditScreen(
     const buttonTruncationHits: string[] = [];
     const tabWidthViolations: string[] = [];
     const contrastViolations: string[] = [];
+    const heatmapViolations: string[] = [];
 
     // Gate 1: Forbidden Copy & Anti-Pattern Zero Check on visible text
     const visibleBodyText = document.body.innerText || '';
@@ -792,6 +794,117 @@ async function auditScreen(
       }
     }
 
+    // Gate 8: 16-week Learning Calendar Heatmap equal-pitch, zero-clipping & month-label non-overlap gate
+    const heatmapCard = document.querySelector<HTMLElement>('[data-testid="heatmap-card"]');
+    const heatmapWeeks = document.querySelector<HTMLElement>('[data-testid="heatmap-weeks"]');
+    const heatmapScroller = document.querySelector<HTMLElement>(
+      '[data-testid="heatmap-scroll-container"]',
+    );
+    if (heatmapCard && heatmapWeeks && isVisibleElement(heatmapWeeks)) {
+      const cardRect = heatmapCard.getBoundingClientRect();
+      const scrollerRect = heatmapScroller?.getBoundingClientRect() ?? cardRect;
+      const weekCols = Array.from(
+        heatmapWeeks.querySelectorAll<HTMLElement>('[data-testid="heatmap-week-col"]'),
+      );
+
+      if (weekCols.length !== 16) {
+        heatmapViolations.push(`Expected 16 week columns, found ${weekCols.length}`);
+      } else {
+        const colRects = weekCols.map((col) => col.getBoundingClientRect());
+        const colWidths = colRects.map((r) => r.width);
+        const minColW = Math.min(...colWidths);
+        const maxColW = Math.max(...colWidths);
+        if (maxColW - minColW > 1) {
+          heatmapViolations.push(
+            `Week column widths uneven: min=${minColW.toFixed(2)}px max=${maxColW.toFixed(2)}px`,
+          );
+        }
+
+        // Check horizontal pitch between every consecutive week column (must be <= 1px variance)
+        const colPitches: number[] = [];
+        for (let i = 0; i < colRects.length - 1; i += 1) {
+          colPitches.push(colRects[i + 1]!.left - colRects[i]!.left);
+        }
+        const minPitch = Math.min(...colPitches);
+        const maxPitch = Math.max(...colPitches);
+        if (maxPitch - minPitch > 1) {
+          heatmapViolations.push(
+            `Week column horizontal pitch uneven (diff=${(maxPitch - minPitch).toFixed(2)}px > 1px): pitches=[${colPitches.map((p) => p.toFixed(1)).join(', ')}]`,
+          );
+        }
+
+        // Also check horizontal pitch on first-row day cells directly
+        const firstCells = weekCols
+          .map((col) => col.querySelector<HTMLElement>('button'))
+          .filter((b): b is HTMLElement => b !== null);
+        if (firstCells.length === 16) {
+          const cellRects = firstCells.map((b) => b.getBoundingClientRect());
+          const cellPitches: number[] = [];
+          for (let i = 0; i < cellRects.length - 1; i += 1) {
+            cellPitches.push(cellRects[i + 1]!.left - cellRects[i]!.left);
+          }
+          const minCellPitch = Math.min(...cellPitches);
+          const maxCellPitch = Math.max(...cellPitches);
+          if (maxCellPitch - minCellPitch > 1) {
+            heatmapViolations.push(
+              `Heatmap cell horizontal pitch uneven (diff=${(maxCellPitch - minCellPitch).toFixed(2)}px > 1px)`,
+            );
+          }
+        }
+
+        // Verify rightmost week column is completely unclipped inside card & scroller
+        const lastColRect = colRects[colRects.length - 1]!;
+        if (lastColRect.right > cardRect.right - 0.5) {
+          heatmapViolations.push(
+            `Rightmost week column overflows heatmap card: colRight=${lastColRect.right.toFixed(1)} > cardRight=${cardRect.right.toFixed(1)}`,
+          );
+        }
+        if (lastColRect.right > scrollerRect.right + 0.5) {
+          heatmapViolations.push(
+            `Rightmost week column clipped by scroll container: colRight=${lastColRect.right.toFixed(1)} > scrollerRight=${scrollerRect.right.toFixed(1)}`,
+          );
+        }
+        if (lastColRect.right > vw - 0.5) {
+          heatmapViolations.push(
+            `Rightmost week column overflows viewport: colRight=${lastColRect.right.toFixed(1)} > vw=${vw}`,
+          );
+        }
+        if (heatmapScroller && heatmapScroller.scrollWidth > heatmapScroller.clientWidth + 1) {
+          heatmapViolations.push(
+            `Heatmap scroll container overflows horizontally: scrollWidth=${heatmapScroller.scrollWidth} > clientWidth=${heatmapScroller.clientWidth}`,
+          );
+        }
+
+        // Verify month labels do not overlap each other and remain inside card bounds
+        const monthLabels = Array.from(
+          heatmapWeeks.querySelectorAll<HTMLElement>('[data-testid="heatmap-month-label"]'),
+        );
+        if (monthLabels.length < 3) {
+          heatmapViolations.push(`Expected >= 3 month labels, found ${monthLabels.length}`);
+        }
+        const labelRects = monthLabels.map((el) => ({
+          text: (el.textContent || '').trim(),
+          rect: el.getBoundingClientRect(),
+        }));
+        for (let i = 0; i < labelRects.length; i += 1) {
+          const cur = labelRects[i]!;
+          if (cur.rect.left < cardRect.left || cur.rect.right > cardRect.right) {
+            heatmapViolations.push(
+              `Month label "${cur.text}" overflows card bounds: [${cur.rect.left.toFixed(1)}..${cur.rect.right.toFixed(1)}] vs card [${cardRect.left.toFixed(1)}..${cardRect.right.toFixed(1)}]`,
+            );
+          }
+          if (i > 0) {
+            const prev = labelRects[i - 1]!;
+            if (prev.rect.right > cur.rect.left - 1) {
+              heatmapViolations.push(
+                `Month labels overlap: "${prev.text}" (right=${prev.rect.right.toFixed(1)}) vs "${cur.text}" (left=${cur.rect.left.toFixed(1)})`,
+              );
+            }
+          }
+        }
+      }
+    }
+
     return {
       horizontalOverflowPx,
       buttonOverlaps,
@@ -801,6 +914,7 @@ async function auditScreen(
       buttonTruncationHits,
       tabWidthViolations,
       contrastViolations,
+      heatmapViolations,
       katexErrors,
       brokenSvgs,
     };
@@ -819,6 +933,7 @@ async function auditScreen(
     buttonTruncationHits: domAudit.buttonTruncationHits,
     tabWidthViolations: domAudit.tabWidthViolations,
     contrastViolations: domAudit.contrastViolations,
+    heatmapViolations: domAudit.heatmapViolations,
     katexErrors: domAudit.katexErrors,
     brokenSvgs: domAudit.brokenSvgs,
     consoleErrors: errSnap.consoleErrors,
@@ -1805,6 +1920,10 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
           (s, r) => s + (r.contrastViolations?.length ?? 0),
           0,
         ),
+        heatmapViolationCount: mergedResults.reduce(
+          (s, r) => s + (r.heatmapViolations?.length ?? 0),
+          0,
+        ),
         katexErrorCount: mergedResults.reduce((s, r) => s + r.katexErrors, 0),
         brokenSvgCount: mergedResults.reduce((s, r) => s + r.brokenSvgs.length, 0),
         consoleErrorCount: mergedResults.reduce((s, r) => s + r.consoleErrors.length, 0),
@@ -1849,6 +1968,9 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       }
       for (const item of r.contrastViolations ?? []) {
         failures.push(`${tag} Contrast: ${item}`);
+      }
+      for (const item of r.heatmapViolations ?? []) {
+        failures.push(`${tag} Heatmap: ${item}`);
       }
       if (r.katexErrors > 0) {
         failures.push(`${tag} KaTeX errors: ${r.katexErrors}`);

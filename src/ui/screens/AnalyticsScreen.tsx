@@ -225,6 +225,12 @@ export function AnalyticsScreen() {
       weeks.push(col);
     }
 
+    // Prevent label collision at the left edge when week 0 is only the tail of a month
+    // and week 1 immediately starts the next month (1-column pitch < 2-digit month label width).
+    if (weeks[0]?.[0]?.monthLabel && weeks[1]?.[0]?.monthLabel) {
+      weeks[0][0].monthLabel = null;
+    }
+
     const activeDaysLast112 = Array.from(cellByDate.values()).filter(
       (c) => !c.isFuture && (c.answered > 0 || c.lectures > 0),
     ).length;
@@ -579,6 +585,7 @@ export function AnalyticsScreen() {
 
       {/* GitHub Grass-Style Learning Calendar Heatmap */}
       <motion.section
+        data-testid="heatmap-card"
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
         className="card-editorial rounded-2xl p-4 sm:p-5 space-y-3.5"
@@ -607,15 +614,22 @@ export function AnalyticsScreen() {
 
         {/* Responsive 2-column layout on desktop so right half has zero dead space */}
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-4 items-start">
-          {/* Scrollable Grid Container (Zero overflow at 360px/390px) */}
-          <div className="overflow-x-auto scroll-thin pb-1 -mx-1 px-1">
-            <div className="inline-flex gap-1.5 min-w-max">
-              {/* Weekday Labels */}
-              <div className="flex flex-col gap-1 pt-5 pr-1 text-[10px] font-semibold text-ink-subtle select-none">
+          {/* Fixed-Track Equal-Pitch 16-Week Grid (Fits cleanly at 360px/390px/412px/1280px with zero clipping) */}
+          <div
+            data-testid="heatmap-scroll-container"
+            className="w-full overflow-x-auto scroll-thin pb-1"
+          >
+            <div
+              data-testid="heatmap-grid"
+              className="flex w-max mx-auto lg:mx-0 items-start gap-1.5 sm:gap-2 p-0.5"
+            >
+              {/* Weekday Labels (aligned 1:1 with header spacer + 7 rows across all breakpoints) */}
+              <div className="flex flex-col gap-[3px] min-[390px]:gap-1 sm:gap-[5px] xl:gap-1.5 w-3 shrink-0 text-[10px] font-semibold text-ink-subtle select-none">
+                <div className="h-4" aria-hidden="true" />
                 {WEEKDAY_LABELS.map((w, idx) => (
                   <span
                     key={w}
-                    className="h-3.5 leading-[14px] text-right"
+                    className="h-3.5 sm:h-4 xl:h-[18px] leading-[14px] sm:leading-[16px] xl:leading-[18px] text-right"
                     style={{ opacity: idx % 2 === 1 ? 1 : 0.45 }}
                   >
                     {w}
@@ -623,14 +637,33 @@ export function AnalyticsScreen() {
                 ))}
               </div>
 
-              {/* Week Columns */}
-              <div className="flex gap-1">
+              {/* 16 Equal-Width Week Columns (Month labels decoupled from column track width) */}
+              <div
+                data-testid="heatmap-weeks"
+                className="grid grid-cols-[repeat(16,14px)] sm:grid-cols-[repeat(16,16px)] xl:grid-cols-[repeat(16,18px)] gap-x-[3px] min-[390px]:gap-x-1 sm:gap-x-[5px] xl:gap-x-1.5"
+              >
                 {analytics.weeks.map((week, wIdx) => {
                   const headerLabel = week.find((c) => c.monthLabel)?.monthLabel ?? '';
+                  const isLastCol = wIdx === analytics.weeks.length - 1;
                   return (
-                    <div key={wIdx} className="flex flex-col gap-1">
-                      <div className="h-4 text-[10px] font-semibold text-ink-muted whitespace-nowrap leading-4">
-                        {headerLabel}
+                    <div
+                      key={wIdx}
+                      data-testid="heatmap-week-col"
+                      data-week-index={wIdx}
+                      data-month-label={headerLabel}
+                      className="flex flex-col gap-[3px] min-[390px]:gap-1 sm:gap-[5px] xl:gap-1.5 w-3.5 sm:w-4 xl:w-[18px] min-w-0"
+                    >
+                      <div className="relative h-4 w-full overflow-visible">
+                        {headerLabel && (
+                          <span
+                            data-testid="heatmap-month-label"
+                            className={`absolute top-0 ${
+                              isLastCol ? 'right-0 text-right' : 'left-0 text-left'
+                            } text-[10px] font-semibold text-ink-muted whitespace-nowrap leading-4 pointer-events-none select-none`}
+                          >
+                            {headerLabel}
+                          </span>
+                        )}
                       </div>
                       {week.map((cell) => {
                         const isSelected = cell.dateKey === selectedDateKey;
@@ -645,7 +678,7 @@ export function AnalyticsScreen() {
                             }}
                             title={`${cell.dateKey}: ${cell.answered}問解答 / ${cell.xp} XP`}
                             aria-label={`${cell.dateKey} 解答${cell.answered}問`}
-                            className={`h-3.5 w-3.5 rounded-[3px] border transition-transform ${
+                            className={`h-3.5 w-3.5 sm:h-4 sm:w-4 xl:h-[18px] xl:w-[18px] rounded-[3px] border transition-transform ${
                               cell.isFuture
                                 ? 'opacity-20 bg-elevated border-border cursor-default'
                                 : `${HEAT_CELL_CLASSES[cell.level]} hover:scale-125`

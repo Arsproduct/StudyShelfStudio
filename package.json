@@ -11,6 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "test:e2e:qa": "node scripts/run_visual_qa.mjs",
+    "test:e2e:journey": "node scripts/run_full_journey.mjs",
     "validate:unit": "node scripts/validate_unit.mjs"
   },
   "dependencies": {

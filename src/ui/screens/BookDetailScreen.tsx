@@ -650,6 +650,12 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                                           )}
                                           {badgeMeta.label}
                                         </span>
+                                        {mastery.lectureCompleted && (
+                                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-success-soft text-success border-success/30">
+                                            <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                                            講義済
+                                          </span>
+                                        )}
                                       </div>
                                       <h3 className="text-sm sm:text-base font-bold text-ink leading-snug">
                                         {u.unit.title}

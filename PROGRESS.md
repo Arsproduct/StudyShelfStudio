@@ -36,8 +36,8 @@
 
 ### 第5部：Playwright 実機 Visual QA・E2E・デプロイ完結
 - [x] **Phase 12**: `tests/e2e/visual_qa.spec.ts` ＆ `scripts/run_visual_qa.mjs` **★品質ゲート3（層3レイアウト機械監査 81/81 全0違反 ＋ 層4 12画面＋ダーク4画面 視覚ルーブリック 24/25点）合格**
-- [ ] **Phase 13**: `tests/e2e/full_journey.spec.ts` **★品質ゲート4（層5 E2E・オフラインPWA・データ復元実証）**
-- [ ] **Phase 14**: GitHub Pages 自動デプロイ設定（`.github/workflows/deploy.yml`）・軽量 `capacitor.config.ts`・`DEPLOY_AND_USAGE_GUIDE.md`・最終ビルド＆`git commit`
+- [x] **Phase 13**: `tests/e2e/full_journey.spec.ts` ＆ `scripts/run_full_journey.mjs` **★品質ゲート4（層5 E2E・オフラインPWA・データ復元実証）全合格**
+- [x] **Phase 14**: GitHub Pages 自動デプロイ設定（`.github/workflows/deploy.yml`）・軽量 `capacitor.config.ts`・`DEPLOY_AND_USAGE_GUIDE.md`・サブパスPWA＆最終ビルド検証＆最終 `git commit` 完了
 
 ---
 
@@ -109,8 +109,20 @@
   - `npm run build` (`tsc --noEmit && vite build`): **合格（3.65s・PWA precache 69 entries・2427.64 KiB・0エラー・0警告）**
 
 ### 品質ゲート4（Phase 13〜14：層5 E2E・オフラインPWA・配布）
-- `full_journey.spec.ts`（v2移行→講義→全7形式演習→オフライン→エクスポート＆復元）: 未実施
-- プロダクションビルド＆PWA Service Worker検証: 未実施
+- **層5 フルジャーニー E2E（`npm run test:e2e:journey` / `tests/e2e/full_journey.spec.ts`）**: **合格（1/1 PASS / 27.3s / `dist/` を `vite preview` 配信・Chromium実ブラウザ・`console.error` 0件 / `pageerror` 0件 / `unhandledrejection` 0件）**
+  - (a) **v2.0.0 無損失移行**: 単元JSON（`教材ワークフロー → JSON取込`）およびバックアップJSON（`設定 → バックアップファイルから復元` 統合モード）を実UIから取り込み、書籍・単元・問題・SVG・FSRS履歴・スコア・講義完了の0欠落移行を実証済み
+  - (b) **アクティブ講義完走**: 暗記シートONでの個別 `<mark>` 伏せ字タップ開示・全3カードの `micro_check`・最終カード完了を通し、書籍詳細ロードマップ上の「講義済」バッジ表示を実証済み
+  - (c) **全7出題形式の演習完走**: `single_choice / multi_select / true_false / cloze_choice / ordering / matching / short_recall` の全7形式を実UI操作で完走し、シームレス解説ボトムシート・片手FSRS評価（Hard/Good/Easy・意図的誤答のAgain）・通常演習での実力スコア不減・ストリーク＆XP増加・リザルト表示を実証済み
+  - (d) **リロード永続化**: ページリロード後も移行データ・講義完了・演習結果・FSRSカードが Dexie に完全保持されることを実証済み
+  - (e) **完全オフラインPWA動作**: `navigator.serviceWorker.ready` ＆ controller確立・Workboxキャッシュ確認後に `context.setOffline(true)` でネットワーク完全遮断→オフラインリロード正常起動→KaTeX描画（`.katex-error` 0件）＆FSRS復習演習完走を実証済み
+  - (f) **SHA-256 完全バックアップ＆秘密鍵非含有＆全消去復元**: 設定画面にダミー GitHub PAT を保存した状態で `.studyshelf.json` を書き出し、PAT文字列の非含有と64桁SHA-256チェックサムを確認→IndexedDB＆localStorage完全初期化＆リロード→UIから完全復元＆リロード後の100%一致を実証済み
+- **プロダクションビルド ＆ GitHub Pages サブパス PWA 検証**:
+  - サブパス想定ビルド（`VITE_BASE_PATH=/StudyShelfStudio/ npm run build`）: **合格（0エラー・0警告 / 3.62s / PWA precache 69 entries・2429.03 KiB）** — `dist/index.html`（`/StudyShelfStudio/assets/...`・`manifest.webmanifest`・`registerSW.js`）・`dist/manifest.webmanifest`（`start_url`/`scope`: `/StudyShelfStudio/`, `icons`: `icon.svg`）・`dist/registerSW.js`（`scope: '/StudyShelfStudio/'`）・`dist/sw.js`（全20種の KaTeX `.woff2` フォント precache ＆ `NavigationRoute("index.html")`）のパス整合を実測確認済み
+  - 通常ビルド復元（`npm run build`）: **合格（0エラー・0警告 / 3.65s / PWA precache 69 entries・2427.92 KiB）**
+- **最終回帰確認（Phase 14 成果物 `.github/workflows/deploy.yml`・`capacitor.config.ts`・`DEPLOY_AND_USAGE_GUIDE.md` 含む）**:
+  - `npm run typecheck` (`tsc --noEmit`, `capacitor.config.ts` 含む): **合格（0エラー・0警告）**
+  - `npm run test` (`vitest run`): **61/61 全合格（6ファイル・2.30s・0エラー・0警告）**
+  - `node scripts/run_full_journey.mjs --skip-build`: **合格（1/1 PASS・27.3s・0エラー・0警告）**
 
 ---
 
@@ -149,6 +161,6 @@
 
 ---
 
-## 中断メモ / 次セッション開始点
-- **現在の状態**: **Phase 0〜12 完了（品質ゲート3：層3 3解像度×全画面81チェック 0違反・層4 全30画像直接目視ルーブリック 24/25点 合格、全61ユニットテスト・型チェック・PWAビルド 0エラー0警告・コミット済み）**。
-- **次にやること**: **Phase 13（★品質ゲート4：層5 `tests/e2e/full_journey.spec.ts` — v2.0.0インポート→アクティブ講義→全7出題形式演習→FSRS記録→リロード永続化→オフラインPWA動作→エクスポート＆全消去＆完全復元の一気通貫E2E実証）** を開始する。
+## 中断メモ / 最終完了ステータス
+- **現在の状態**: **全15フェーズ（Pre-Flight 1A〜1B ＋ Phase 0〜14）完全達成・5層品質ゲート全合格（最終 `git commit` 済み）**。
+- **次アクション（ユーザー側運用）**: `DEPLOY_AND_USAGE_GUIDE.md` に従い、GitHub リポジトリへ `git push` → GitHub Pages 公開 → スマホ PWA インストール＆GitHub Private Repo 同期設定を行って運用を開始可能。

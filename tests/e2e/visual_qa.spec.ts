@@ -702,6 +702,63 @@ async function auditScreen(
       }
     }
 
+    // Gate 1d (v3.3): View-only Analytics, no redundant "直近ミス" filter in Review, no Flame icon in Home Streak
+    const h1Text = (document.querySelector('main h1')?.textContent || '').trim();
+    if (h1Text === '分析・ツール') {
+      if (/弱点集中演習/.test(visibleBodyText)) {
+        forbiddenCopyHits.push('analytics_weakness_quiz_button');
+      }
+      if (/タップして苦手なテーマだけ演習できます/.test(visibleBodyText)) {
+        forbiddenCopyHits.push('analytics_theme_tap_hint');
+      }
+      const themeCard = document.querySelector<HTMLElement>('[data-testid="theme-weakness-card"]');
+      if (themeCard) {
+        const practiceBtns = Array.from(themeCard.querySelectorAll<HTMLElement>('button')).filter(
+          (b) => /^\s*演習\s*$/.test((b.innerText || '').trim()) || /弱点集中演習/.test(b.innerText || ''),
+        );
+        if (practiceBtns.length > 0) {
+          forbiddenCopyHits.push('analytics_theme_practice_button');
+        }
+      }
+    }
+    if (h1Text === '復習') {
+      const recentMissTabs = Array.from(document.querySelectorAll<HTMLElement>('[role="tab"]')).filter(
+        (t) => (t.innerText || '').includes('直近ミス'),
+      );
+      if (recentMissTabs.length > 0) {
+        forbiddenCopyHits.push('review_redundant_recent_miss_tab');
+      }
+    }
+    const streakCol = document.querySelector<HTMLElement>('[data-testid="mission-streak-col"]');
+    const questionsCol = document.querySelector<HTMLElement>('[data-testid="mission-questions-col"]');
+    if (streakCol && questionsCol && isVisibleElement(streakCol)) {
+      if (streakCol.querySelector('svg')) {
+        forbiddenCopyHits.push('home_streak_flame_icon_present');
+      }
+      const qVal = questionsCol.querySelector<HTMLElement>('[data-testid="mission-questions-value"]');
+      const sVal = streakCol.querySelector<HTMLElement>('[data-testid="mission-streak-value"]');
+      const qSub = questionsCol.querySelector<HTMLElement>('[data-testid="mission-questions-sub"]');
+      const sSub = streakCol.querySelector<HTMLElement>('[data-testid="mission-streak-sub"]');
+      if (qVal && sVal) {
+        const qR = qVal.getBoundingClientRect();
+        const sR = sVal.getBoundingClientRect();
+        if (Math.abs(qR.top - sR.top) > 1.5 || Math.abs(qR.bottom - sR.bottom) > 1.5) {
+          kpiViolations.push(
+            `Home mission value alignment mismatch (questions top=${qR.top.toFixed(1)}..${qR.bottom.toFixed(1)} vs streak top=${sR.top.toFixed(1)}..${sR.bottom.toFixed(1)})`,
+          );
+        }
+      }
+      if (qSub && sSub) {
+        const qR = qSub.getBoundingClientRect();
+        const sR = sSub.getBoundingClientRect();
+        if (Math.abs(qR.top - sR.top) > 1.5) {
+          kpiViolations.push(
+            `Home mission sub alignment mismatch (questions top=${qR.top.toFixed(1)} vs streak top=${sR.top.toFixed(1)})`,
+          );
+        }
+      }
+    }
+
     // Gate 1c: Zero text truncation inside roadmap lecture/quiz buttons even at 360px
     for (const btn of Array.from(document.querySelectorAll<HTMLElement>('main button'))) {
       if (!isVisibleElement(btn)) continue;
@@ -1379,9 +1436,18 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
         mobileOnlyScreenshot: true,
       });
 
-      // Return Home
+      // Return Home — Q3 was answered WRONG intentionally, so Today's Review must IMMEDIATELY reflect >= 1 due item!
       await page.getByRole('button', { name: 'ホームへ' }).click();
       await expect(page.getByText('今日のミッション')).toBeVisible();
+      await expect(page.getByText('今日の復習はありません')).toHaveCount(0);
+      await expect(page.getByText(/復習待ちが/)).toBeVisible();
+
+      // Verify ReviewHub immediately lists missed Q3 under "今日" with 0% retrievability and NO "直近ミス" tab
+      await navClick('復習');
+      await expect(page.getByRole('tab', { name: /直近ミス/ })).toHaveCount(0);
+      await expect(page.getByText('今日の復習はありません')).toHaveCount(0);
+      await expect(page.getByText('定着率 0%').first()).toBeVisible();
+      await navClick('ホーム');
 
       // Enrich FSRS timestamps + past-day heatmap stats for rich ReviewHub & Analytics states
       await enrichHistoryForReviewAndHeatmap(page);
@@ -1398,6 +1464,7 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       // ------------------------------------------------------------------
       await navClick('復習');
       await expect(page.getByRole('heading', { name: '復習', exact: true })).toBeVisible();
+      await expect(page.getByRole('tab', { name: /直近ミス/ })).toHaveCount(0);
       await expect(page.getByRole('button', { name: '易しい順', exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: '期限順', exact: true })).toBeVisible();
       await expect(page.getByText(/定着率 \d+%/).first()).toBeVisible();
@@ -1445,12 +1512,15 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       await expect(page.getByRole('dialog')).toBeHidden();
 
       // ------------------------------------------------------------------
-      // 09. Analytics Screen (GitHub Grass Heatmap + Theme Weakness)
+      // 09. Analytics Screen (View-Only: GitHub Grass Heatmap + Theme & Book Summary)
       // ------------------------------------------------------------------
       await navClick('分析');
       await expect(page.getByRole('heading', { name: '分析・ツール' })).toBeVisible();
       await expect(page.getByText('学習カレンダー（直近16週間）')).toBeVisible();
       await expect(page.getByText('テーマ別の弱点')).toBeVisible();
+      // View-only verification: zero quiz launch buttons or tap hint on Analytics
+      await expect(page.getByText(/弱点集中演習/)).toHaveCount(0);
+      await expect(page.getByText('タップして苦手なテーマだけ演習できます')).toHaveCount(0);
       // Single-book subtraction principle: book filter dropdown must NOT render when <= 1 active book
       await expect(page.getByTestId('weakness-book-filter')).toHaveCount(0);
 
@@ -1558,7 +1628,7 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       await expect(page.getByRole('heading', { name: '設定', exact: true })).toBeVisible();
 
       // Tab 1: 学習・表示 (+ App Version visible)
-      await expect(page.getByText(/アプリバージョン: v3\.2/)).toBeVisible();
+      await expect(page.getByText(/アプリバージョン: v3\.3/)).toBeVisible();
       await expect(
         page.getByRole('button', { name: '最新バージョンを確認・再読み込み' }),
       ).toBeVisible();
@@ -2056,11 +2126,15 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       ).toBeVisible();
     }
 
-    // Read all-books shared theme question count (should be 4問: 2 from heavy_b1 + 2 from heavy_b2)
-    const sharedThemeBtnAll = page
+    // Read all-books shared theme question count (view-only row, should be 4問: 2 from heavy_b1 + 2 from heavy_b2)
+    await expect(page.getByText(/弱点集中演習/)).toHaveCount(0);
+    await expect(page.getByText('タップして苦手なテーマだけ演習できます')).toHaveCount(0);
+    const sharedThemeRowAll = page
       .getByTestId('theme-weakness-card')
-      .getByRole('button', { name: /共通テーマ：速度論と平衡/ });
-    await expect(sharedThemeBtnAll).toContainText('4問');
+      .getByTestId('theme-weakness-row')
+      .filter({ hasText: '共通テーマ：速度論と平衡' })
+      .first();
+    await expect(sharedThemeRowAll).toContainText('4問');
 
     // Switch book filter to heavy_b1 -> collapse resets, shared theme shows ONLY 2問 (heavy_b1 only)
     await bookFilter.selectOption('heavy_b1');
@@ -2068,10 +2142,12 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
     await expect(
       page.getByTestId('theme-weakness-card').getByRole('button', { name: '上位5件に戻す' }),
     ).toHaveCount(0);
-    const sharedThemeBtnB1 = page
+    const sharedThemeRowB1 = page
       .getByTestId('theme-weakness-card')
-      .getByRole('button', { name: /共通テーマ：速度論と平衡/ });
-    await expect(sharedThemeBtnB1).toContainText('2問');
+      .getByTestId('theme-weakness-row')
+      .filter({ hasText: '共通テーマ：速度論と平衡' })
+      .first();
+    await expect(sharedThemeRowB1).toContainText('2問');
 
     // Search persistence: even if a filtered book has <= 8 themes, search box remains visible while query is entered
     await bookFilter.selectOption('all');
@@ -2083,21 +2159,15 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
     await bookFilter.selectOption('heavy_b2');
     await waitForUiSettled(page);
     await expect(page.getByLabel('テーマを検索')).toBeVisible();
+    await expect(
+      page
+        .getByTestId('theme-weakness-card')
+        .getByTestId('theme-weakness-row')
+        .filter({ hasText: '共通テーマ：速度論と平衡' })
+        .first(),
+    ).toContainText('2問');
     await page.getByLabel('テーマを検索').fill('');
     await waitForUiSettled(page);
-
-    // Launch weakness quiz while filtered to heavy_b2 -> must contain ONLY 2 questions from heavy_b2!
-    await page
-      .getByTestId('theme-weakness-card')
-      .getByRole('button', { name: /共通テーマ：速度論と平衡/ })
-      .click();
-    await expect(page.getByText('1 / 2')).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText(/統計熱力学 第1単元/)).toBeVisible();
-    // Exit quiz back to Analytics
-    await page.getByRole('button', { name: '演習を終了' }).click();
-    await page.getByRole('button', { name: '終了する' }).click();
-    await waitForUiSettled(page);
-    await expect(page.getByText('テーマ別の弱点')).toBeVisible();
 
     // Verify 99時間59分 (worst-case 2-part duration width) also passes 360px single-line KPI audit!
     await page.evaluate(async () => {

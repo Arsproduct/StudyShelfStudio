@@ -55,7 +55,6 @@ export type AppRoute =
       unitId?: string;
       questionIds?: string[];
       targetCount?: number;
-      conceptTag?: string;
       title?: string;
     }
   | { name: 'result'; summary: CompletedSessionSummary }
@@ -145,7 +144,6 @@ interface AppUIState {
     targetCount?: number;
     title?: string;
   }) => void;
-  startWeaknessQuiz: (conceptTag: string, questionIds: string[], bookId?: string) => void;
   openResult: (summary: CompletedSessionSummary) => void;
   openWorkflow: (initialTab?: WorkflowTab) => void;
   openAnalytics: () => void;
@@ -290,17 +288,6 @@ export const useAppStore = create<AppUIState>((set, get) => ({
       questionIds: options.questionIds,
       targetCount: options.targetCount,
       title: options.title ?? '今日の復習',
-    });
-  },
-
-  startWeaknessQuiz: (conceptTag, questionIds, bookId) => {
-    get().navigate({
-      name: 'quiz',
-      mode: 'weakness',
-      bookId,
-      conceptTag,
-      questionIds,
-      title: conceptTag,
     });
   },
 

@@ -8,7 +8,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { motion } from 'motion/react';
 import {
-  AlertCircle,
   BookOpen,
   CheckCircle2,
   Clock,
@@ -43,6 +42,8 @@ import {
   collectActiveQuestionIds,
   filterActiveReviewCards,
   getCardRetrievability,
+  isCardDue,
+  isCardUnresolved,
   type ReviewQueueMode,
 } from '../../domain/fsrs';
 import { useAppStore } from '../../store/useAppStore';
@@ -51,7 +52,7 @@ import { SyncStatusBadge } from '../components/SyncStatusBadge';
 import { playTapSound } from '../../platform/sound';
 import { hapticTap } from '../../platform/haptics';
 
-type QuickFilterId = 'due' | 'recent_miss' | 'high_diff' | 'excluded' | 'all';
+type QuickFilterId = 'due' | 'high_diff' | 'excluded' | 'all';
 
 interface EnrichedReviewEntry {
   question: QuestionV3;
@@ -64,10 +65,8 @@ interface EnrichedReviewEntry {
   retrievability: number; // 0..1
   hasHistory: boolean;
   isDue: boolean;
-  isRecentMiss: boolean;
   isHighDiff: boolean;
   isExcluded: boolean;
-  lastAnsweredAt: number;
 }
 
 const STATE_BADGE_MAP: Record<FsrsState, { label: string; cls: string }> = {
@@ -100,8 +99,8 @@ function formatNextDueLabel(card: ReviewCard | null, nowMs: number): {
     return { text: '対象外', urgent: false };
   }
   const diffMs = card.due - nowMs;
-  if (diffMs <= 0) {
-    const overdueDays = Math.floor(Math.abs(diffMs) / MS_PER_DAY);
+  if (isCardUnresolved(card) || diffMs <= 0) {
+    const overdueDays = diffMs < 0 ? Math.floor(Math.abs(diffMs) / MS_PER_DAY) : 0;
     if (overdueDays >= 1) {
       return { text: `${overdueDays}日超過`, urgent: true };
     }
@@ -161,11 +160,10 @@ export function ReviewHubScreen() {
   const [visibleLimit, setVisibleLimit] = useState<number>(10);
 
   const liveData = useLiveQuery(async () => {
-    const [books, units, reviewCards, studyLogs, settingsRec] = await Promise.all([
+    const [books, units, reviewCards, settingsRec] = await Promise.all([
       db.books.toArray(),
       db.units.toArray(),
       db.reviewCards.toArray(),
-      db.studyLogs.orderBy('answeredAt').reverse().limit(400).toArray(),
       db.settings.get('app'),
     ]);
 
@@ -175,7 +173,6 @@ export function ReviewHubScreen() {
         .sort((a, b) => b.updatedAt - a.updatedAt),
       units: units.filter((u) => u.deletedAt == null),
       reviewCards,
-      recentLogs: studyLogs,
       settings: settingsRec?.value
         ? { ...DEFAULT_APP_SETTINGS, ...settingsRec.value }
         : DEFAULT_APP_SETTINGS,
@@ -184,26 +181,13 @@ export function ReviewHubScreen() {
 
   const derived = useMemo(() => {
     if (!liveData) return null;
-    const { books, units, reviewCards, recentLogs, settings } = liveData;
+    const { books, units, reviewCards, settings } = liveData;
     const nowMs = Date.now();
 
     const bookMap = new Map(books.map((b) => [b.bookId, b]));
     const activeQuestionIds = collectActiveQuestionIds(books, units);
     const activeCards = filterActiveReviewCards(reviewCards, activeQuestionIds);
     const cardMap = new Map(activeCards.map((c) => [c.questionId, c]));
-
-    const latestLogByQuestion = new Map<
-      string,
-      { isCorrect: boolean; answeredAt: number }
-    >();
-    for (const log of recentLogs) {
-      if (!latestLogByQuestion.has(log.questionId)) {
-        latestLogByQuestion.set(log.questionId, {
-          isCorrect: log.isCorrect,
-          answeredAt: log.answeredAt,
-        });
-      }
-    }
 
     const allEntries: EnrichedReviewEntry[] = [];
     let totalLearnedCount = 0;
@@ -219,18 +203,7 @@ export function ReviewHubScreen() {
 
         const r = card ? getCardRetrievability(card, nowMs) : 0;
         const isExcluded = Boolean(card?.masteredExcluded);
-        const isDue =
-          hasHistory &&
-          !isExcluded &&
-          (card!.due <= nowMs || r < settings.targetRetention);
-
-        const latestLog = latestLogByQuestion.get(q.question_id);
-        const isRecentMiss =
-          !isExcluded &&
-          ((latestLog !== undefined && !latestLog.isCorrect) ||
-            (card !== null &&
-              (card.state === FSRS_STATE.Relearning || card.lapses > 0) &&
-              card.totalCorrect < card.totalAttempts));
+        const isDue = card !== null && isCardDue(card, nowMs, settings.targetRetention);
 
         const isHighDiff = q.difficulty >= 75;
 
@@ -245,10 +218,8 @@ export function ReviewHubScreen() {
           retrievability: r,
           hasHistory,
           isDue,
-          isRecentMiss,
           isHighDiff,
           isExcluded,
-          lastAnsweredAt: latestLog?.answeredAt ?? card?.lastReviewedAt ?? 0,
         });
       }
     }
@@ -297,7 +268,6 @@ export function ReviewHubScreen() {
 
     const counts: Record<QuickFilterId, number> = {
       due: scopedEntries.filter((e) => e.isDue).length,
-      recent_miss: scopedEntries.filter((e) => e.isRecentMiss).length,
       high_diff: scopedEntries.filter((e) => e.isHighDiff && !e.isExcluded).length,
       excluded: scopedEntries.filter((e) => e.isExcluded).length,
       all: scopedEntries.length,
@@ -307,8 +277,6 @@ export function ReviewHubScreen() {
       switch (quickFilter) {
         case 'due':
           return e.isDue;
-        case 'recent_miss':
-          return e.isRecentMiss;
         case 'high_diff':
           return e.isHighDiff && !e.isExcluded;
         case 'excluded':
@@ -323,9 +291,6 @@ export function ReviewHubScreen() {
         const oa = queueOrderMap.get(a.question.question_id) ?? 99999;
         const ob = queueOrderMap.get(b.question.question_id) ?? 99999;
         return oa - ob;
-      }
-      if (quickFilter === 'recent_miss') {
-        return b.lastAnsweredAt - a.lastAnsweredAt;
       }
       if (quickFilter === 'high_diff') {
         if (b.question.difficulty !== a.question.difficulty) {
@@ -420,7 +385,6 @@ export function ReviewHubScreen() {
     hapticTap();
     const labelMap: Record<QuickFilterId, string> = {
       due: '今日の復習',
-      recent_miss: '直近ミス',
       high_diff: '高難度',
       excluded: '除外済み',
       all: '絞り込み復習',
@@ -670,17 +634,16 @@ export function ReviewHubScreen() {
             )}
           </motion.section>
 
-          {/* Filter Bar: Horizontal Scroll Rail on Mobile, 5-Col on Desktop */}
+          {/* Filter Bar: Horizontal Scroll Rail on Mobile, 4-Col on Desktop */}
           <section className="card-editorial rounded-2xl p-4 space-y-3">
             <div
               role="tablist"
               aria-label="復習フィルタ"
-              className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 md:mx-0 md:px-0 md:grid md:grid-cols-5"
+              className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 md:mx-0 md:px-0 md:grid md:grid-cols-4"
             >
               {(
                 [
                   { id: 'due', label: '今日', icon: Clock },
-                  { id: 'recent_miss', label: '直近ミス', icon: AlertCircle },
                   { id: 'high_diff', label: '高難度', icon: Flame },
                   { id: 'excluded', label: '除外済み', icon: EyeOff },
                   { id: 'all', label: 'すべて', icon: Filter },

@@ -98,7 +98,6 @@ export interface QuizScreenProps {
   unitId?: string;
   questionIds?: string[];
   targetCount?: number;
-  conceptTag?: string;
   title?: string;
 }
 
@@ -165,7 +164,6 @@ export function QuizScreen({
   unitId,
   questionIds,
   targetCount,
-  conceptTag,
   title,
 }: QuizScreenProps) {
   const goBack = useAppStore((s) => s.goBack);
@@ -328,7 +326,7 @@ export function QuizScreen({
             catPool.length,
           );
         } else if (mode === 'review' || mode === 'weakness') {
-          modeLabel = mode === 'review' ? '復習' : '弱点集中演習';
+          modeLabel = '復習';
           if (questionIds && questionIds.length > 0) {
             for (const qid of questionIds) {
               const found =
@@ -337,7 +335,7 @@ export function QuizScreen({
                 entryByQuestionId.get(qid);
               if (found && (!bookId || found.bookId === bookId)) queue.push(found);
             }
-          } else if (mode === 'review') {
+          } else {
             const dueItems = buildReviewQueue(activeCards, Date.now(), {
               mode: settings.reviewQueueMode,
               limit: targetCount ?? settings.reviewSessionLimit,
@@ -348,17 +346,10 @@ export function QuizScreen({
               const found = entryByQuestionId.get(item.card.questionId);
               if (found) queue.push(found);
             }
-          } else if (conceptTag) {
-            for (const entry of entryByQuestionId.values()) {
-              if (bookId && entry.bookId !== bookId) continue;
-              if (entry.question.concept_tag === conceptTag) {
-                queue.push(entry);
-              }
-            }
           }
           effectiveTarget = queue.length;
           if (!title) {
-            headerTitle = mode === 'review' ? '今日の復習' : (conceptTag ?? '演習');
+            headerTitle = '今日の復習';
           }
         }
 
@@ -446,7 +437,7 @@ export function QuizScreen({
     return () => {
       cancelled = true;
     };
-  }, [mode, bookId, unitId, questionIds, targetCount, conceptTag, title, prepareQuestionState]);
+  }, [mode, bookId, unitId, questionIds, targetCount, title, prepareQuestionState]);
 
   // Deterministic shuffled lists for ordering & matching questions
   const shuffledOrderingItems = useMemo(() => {

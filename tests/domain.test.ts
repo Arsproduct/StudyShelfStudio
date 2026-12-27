@@ -33,12 +33,15 @@ import {
   filterActiveReviewCards,
   formatIntervalLabel,
   getCardRetrievability,
+  isCardDue,
+  isCardUnresolved,
   reviewCard,
   scheduleAllRatings,
 } from '../src/domain/fsrs';
 import {
   applyAssessmentResults,
   buildAssessmentCourses,
+  computeFsrsRetentionRate,
   createInitialBookScore,
   evaluateBookRank,
   formatCleanQuizSubtitle,
@@ -469,7 +472,11 @@ describe('FSRS v5 Spaced Repetition Engine', () => {
       expect(card.difficulty).toBeGreaterThanOrEqual(1);
       expect(card.difficulty).toBeLessThanOrEqual(10);
       expect(Number.isFinite(card.scheduledDays)).toBe(true);
-      expect(card.scheduledDays).toBeGreaterThan(0);
+      if (rating === FSRS_RATING.Again) {
+        expect(card.scheduledDays).toBe(0);
+      } else {
+        expect(card.scheduledDays).toBeGreaterThanOrEqual(1);
+      }
       expect(Number.isFinite(res.retrievability)).toBe(true);
       expect(res.retrievability).toBeGreaterThanOrEqual(0);
       expect(res.retrievability).toBeLessThanOrEqual(1);
@@ -544,10 +551,100 @@ describe('FSRS v5 Spaced Repetition Engine', () => {
     ]);
 
     // Interval label formatting
+    expect(formatIntervalLabel(0)).toBe('今すぐ');
     expect(formatIntervalLabel(10 / 1440)).toBe('10分');
     expect(formatIntervalLabel(0.5)).toBe('12時間');
     expect(formatIntervalLabel(3)).toBe('3日');
     expect(formatIntervalLabel(60)).toBe('2ヶ月');
+  });
+
+  it('marks wrong (Again) answers immediately due today with 0% retrievability, and resolves on first correct answer', () => {
+    // 1) New card answered WRONG (Again)
+    const fresh = createNewReviewCard('q-miss', 'b1', 'u1', t0);
+    const missRes = reviewCard(fresh, FSRS_RATING.Again, t0);
+    const missedCard = missRes.card;
+
+    expect(missedCard.state).toBe(FSRS_STATE.Relearning);
+    expect(missedCard.scheduledDays).toBe(0);
+    expect(missedCard.due).toBe(t0);
+    expect(missRes.intervalLabel).toBe('今すぐ');
+
+    // Immediately after session ends (5 seconds later): due today AND 0% retrievability
+    const tAfterSession = t0 + 5_000;
+    expect(isCardUnresolved(missedCard)).toBe(true);
+    expect(isCardDue(missedCard, tAfterSession)).toBe(true);
+    expect(getCardRetrievability(missedCard, tAfterSession)).toBe(0);
+    expect(computeFsrsRetentionRate([missedCard], 1, tAfterSession)).toBe(0);
+    expect(
+      buildReviewQueue([missedCard], tAfterSession, { limit: 10 }).map(
+        (i) => i.card.questionId,
+      ),
+    ).toEqual(['q-miss']);
+
+    // 2) Answer that failed card CORRECTLY (Good) 2 minutes later -> advances to tomorrow+, leaves "today", positive R
+    const tRetry = t0 + 120_000;
+    const goodRes = reviewCard(missedCard, FSRS_RATING.Good, tRetry);
+    const resolvedCard = goodRes.card;
+
+    expect(resolvedCard.state).toBe(FSRS_STATE.Review);
+    expect(resolvedCard.scheduledDays).toBeGreaterThanOrEqual(1);
+    expect(resolvedCard.due).toBeGreaterThanOrEqual(tRetry + MS_PER_DAY);
+    expect(isCardUnresolved(resolvedCard)).toBe(false);
+    expect(isCardDue(resolvedCard, tRetry + 10_000)).toBe(false);
+    expect(buildReviewQueue([resolvedCard], tRetry + 10_000, { limit: 10 })).toHaveLength(0);
+    expect(getCardRetrievability(resolvedCard, tRetry + 10_000)).toBeGreaterThan(0.95);
+    expect(computeFsrsRetentionRate([resolvedCard], 1, tRetry + 10_000)).toBe(1);
+
+    // 3) Answering Hard (still correct!) on a failed card also advances due to >= tomorrow and leaves "today"
+    const hardRes = reviewCard(missedCard, FSRS_RATING.Hard, tRetry);
+    expect(hardRes.card.state).toBe(FSRS_STATE.Review);
+    expect(hardRes.card.scheduledDays).toBeGreaterThanOrEqual(1);
+    expect(hardRes.card.due).toBeGreaterThanOrEqual(tRetry + MS_PER_DAY);
+    expect(isCardDue(hardRes.card, tRetry + 12 * 3600_000)).toBe(false);
+    expect(getCardRetrievability(hardRes.card, tRetry + 10_000)).toBeGreaterThan(0.9);
+
+    // 4) Mature Review card that lapses (Again) immediately drops to 0% retrievability and becomes due today
+    const tLater = tRetry + 5 * MS_PER_DAY;
+    const lapsedCard = reviewCard(resolvedCard, FSRS_RATING.Again, tLater).card;
+    expect(lapsedCard.state).toBe(FSRS_STATE.Relearning);
+    expect(lapsedCard.due).toBe(tLater);
+    expect(isCardDue(lapsedCard, tLater + 1_000)).toBe(true);
+    expect(getCardRetrievability(lapsedCard, tLater + 1_000)).toBe(0);
+    expect(computeFsrsRetentionRate([lapsedCard], 1, tLater + 1_000)).toBe(0);
+
+    // 5) Backwards compatibility: legacy v3.2 IndexedDB/synced card with state=Learning & totalCorrect=0
+    const legacyFailedCard: ReviewCard = {
+      questionId: 'q-legacy-miss',
+      bookId: 'b1',
+      unitId: 'u1',
+      state: FSRS_STATE.Learning,
+      stability: 0.40255,
+      difficulty: 7.1949,
+      elapsedDays: 0,
+      scheduledDays: 10 / 1440,
+      reps: 1,
+      lapses: 0,
+      due: t0 + 600_000,
+      lastReviewedAt: t0,
+      masteredExcluded: false,
+      totalAttempts: 1,
+      totalCorrect: 0,
+    };
+    expect(isCardUnresolved(legacyFailedCard)).toBe(true);
+    expect(getCardRetrievability(legacyFailedCard, tAfterSession)).toBe(0);
+    expect(isCardDue(legacyFailedCard, tAfterSession)).toBe(true);
+    expect(computeFsrsRetentionRate([legacyFailedCard], 1, tAfterSession)).toBe(0);
+
+    // 6) Mixed batch regression: 3 correct + 4 wrong out of 7 must NEVER report 100% average retention
+    const mixedCards: ReviewCard[] = Array.from({ length: 7 }, (_, i) => {
+      const c = createNewReviewCard(`q-mix-${i}`, 'b1', 'u1', t0);
+      return reviewCard(c, i < 3 ? FSRS_RATING.Good : FSRS_RATING.Again, t0).card;
+    });
+    const avgR =
+      mixedCards.reduce((sum, c) => sum + getCardRetrievability(c, tAfterSession), 0) /
+      mixedCards.length;
+    expect(Math.round(avgR * 100)).toBe(43);
+    expect(computeFsrsRetentionRate(mixedCards, 7, tAfterSession)).toBeCloseTo(3 / 7, 4);
   });
 });
 

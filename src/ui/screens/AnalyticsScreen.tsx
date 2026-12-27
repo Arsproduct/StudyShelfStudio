@@ -1,7 +1,7 @@
-// Analytics & Tools Hub Screen
-// - Quick 1-Tap Access to Material Workflow Studio & Sync/Backup/Settings
-// - GitHub Grass-Style Learning Calendar Heatmap (Light/Dark + Interactive Day Tooltip + 390px overflow-safe)
-// - Concept Tag Weakness Chart & Book-Level Weakness Chart -> Direct 1-Tap Weakness Quiz Launch
+// Analytics & Tools Hub Screen (View-Only Analytics + Tool Shortcuts)
+// - Quick 1-Tap Access to Material Workflow Studio, Settings/Sync & Guide
+// - GitHub Grass-Style Learning Calendar Heatmap (Light/Dark + Interactive Day Tooltip + 360px overflow-safe)
+// - View-Only Concept Theme Breakdown & Material-Level Performance Summary
 
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -17,7 +17,6 @@ import {
   FileJson2,
   Flame,
   HelpCircle,
-  Play,
   Search,
   Settings,
   Snowflake,
@@ -63,13 +62,11 @@ interface HeatmapCell {
 
 interface ConceptWeaknessItem {
   tag: string;
-  questionIds: string[];
   totalQuestions: number;
   attemptedCount: number;
   accuracyPct: number | null;
   avgRetentionPct: number | null;
   weaknessScore: number; // lower = weaker
-  primaryBookId?: string;
 }
 
 interface BookAnalyticsItem {
@@ -82,7 +79,6 @@ interface BookAnalyticsItem {
   attemptedCount: number;
   accuracyPct: number | null;
   avgRetentionPct: number | null;
-  weakestQuestionIds: string[];
 }
 
 const HEATMAP_WEEKS = 16; // 112 days (~4 months)
@@ -117,7 +113,6 @@ export function AnalyticsScreen() {
   const openSettings = useAppStore((s) => s.openSettings);
   const openGuide = useAppStore((s) => s.openGuide);
   const openBook = useAppStore((s) => s.openBook);
-  const startWeaknessQuiz = useAppStore((s) => s.startWeaknessQuiz);
 
   const [selectedDateKey, setSelectedDateKey] = useState<string>(() =>
     formatLocalDateKey(new Date()),
@@ -271,13 +266,12 @@ export function AnalyticsScreen() {
     const conceptMap = new Map<
       string,
       {
-        questionIds: string[];
+        totalQuestions: number;
         attempted: number;
         attemptsSum: number;
         correctSum: number;
         retentionSum: number;
         retentionCount: number;
-        bookIds: Set<string>;
       }
     >();
 
@@ -291,16 +285,14 @@ export function AnalyticsScreen() {
       for (const q of u.data.questions) {
         const tag = q.concept_tag.trim() || '未分類';
         const acc = conceptMap.get(tag) ?? {
-          questionIds: [],
+          totalQuestions: 0,
           attempted: 0,
           attemptsSum: 0,
           correctSum: 0,
           retentionSum: 0,
           retentionCount: 0,
-          bookIds: new Set<string>(),
         };
-        acc.questionIds.push(q.question_id);
-        acc.bookIds.add(u.bookId);
+        acc.totalQuestions += 1;
 
         const card = cardMap.get(q.question_id);
         const logStat = logStatsByQuestion.get(q.question_id);
@@ -331,7 +323,7 @@ export function AnalyticsScreen() {
             ? Math.round((acc.retentionSum / acc.retentionCount) * 100)
             : null;
 
-        // Composite weakness score: lower means more urgent to practice
+        // Composite weakness score: lower means weaker
         const weaknessScore =
           accuracyPct !== null && avgRetentionPct !== null
             ? Math.round(accuracyPct * 0.55 + avgRetentionPct * 0.45)
@@ -343,13 +335,11 @@ export function AnalyticsScreen() {
 
         return {
           tag,
-          questionIds: acc.questionIds,
-          totalQuestions: acc.questionIds.length,
+          totalQuestions: acc.totalQuestions,
           attemptedCount: acc.attempted,
           accuracyPct,
           avgRetentionPct,
           weaknessScore,
-          primaryBookId: acc.bookIds.size === 1 ? Array.from(acc.bookIds)[0] : undefined,
         };
       })
       .sort((a, b) => {
@@ -359,10 +349,10 @@ export function AnalyticsScreen() {
         return b.totalQuestions - a.totalQuestions;
       });
 
-    // 5. Book-Level Analytics & Weakest Questions per Book
+    // 5. Book-Level Analytics Summary (View-Only)
     const bookAnalytics: BookAnalyticsItem[] = books.map((book) => {
       const bookUnits = units.filter((u) => u.bookId === book.bookId);
-      const scoredQuestions: Array<{ id: string; score: number }> = [];
+      let totalQuestions = 0;
       let attemptedCount = 0;
       let attemptsSum = 0;
       let correctSum = 0;
@@ -371,32 +361,24 @@ export function AnalyticsScreen() {
 
       for (const u of bookUnits) {
         for (const q of u.data.questions) {
+          totalQuestions += 1;
           const card = cardMap.get(q.question_id);
           const logStat = logStatsByQuestion.get(q.question_id);
           const attempts = Math.max(card?.totalAttempts ?? 0, logStat?.attempts ?? 0);
           const correct = Math.max(card?.totalCorrect ?? 0, logStat?.correct ?? 0);
 
-          let qWeakScore = 80; // Unattempted fallback
           if (attempts > 0) {
             attemptedCount += 1;
             attemptsSum += attempts;
             correctSum += Math.min(attempts, correct);
-            const accRate = Math.min(1, correct / attempts);
-            const r =
-              card && !(card.state === FSRS_STATE.New && card.reps === 0)
-                ? getCardRetrievability(card, nowMs)
-                : accRate;
-            qWeakScore = accRate * 55 + r * 45;
           }
           if (card && !(card.state === FSRS_STATE.New && card.reps === 0)) {
             retentionSum += getCardRetrievability(card, nowMs);
             retentionCount += 1;
           }
-          scoredQuestions.push({ id: q.question_id, score: qWeakScore });
         }
       }
 
-      scoredQuestions.sort((a, b) => a.score - b.score);
       const scoreRec = scoreMap.get(book.bookId);
 
       return {
@@ -405,7 +387,7 @@ export function AnalyticsScreen() {
         themeColor: book.themeColor,
         score: scoreRec?.score ?? 0,
         tier: scoreRec?.tier ?? 'Unranked',
-        totalQuestions: scoredQuestions.length,
+        totalQuestions,
         attemptedCount,
         accuracyPct:
           attemptsSum > 0 ? Math.round((correctSum / attemptsSum) * 100) : null,
@@ -413,7 +395,6 @@ export function AnalyticsScreen() {
           retentionCount > 0
             ? Math.round((retentionSum / retentionCount) * 100)
             : null,
-        weakestQuestionIds: scoredQuestions.slice(0, 10).map((q) => q.id),
       };
     });
 
@@ -838,9 +819,6 @@ export function AnalyticsScreen() {
               <TrendingUp className="h-4 w-4 text-danger shrink-0" aria-hidden="true" />
               <span className="truncate">テーマ別の弱点</span>
             </h2>
-            <p className="text-[11px] sm:text-xs text-ink-muted mt-0.5 text-pretty">
-              タップして苦手なテーマだけ演習できます
-            </p>
           </div>
 
           {analytics.books.length > 1 && (
@@ -962,56 +940,39 @@ export function AnalyticsScreen() {
                           : 'bg-success';
 
                   return (
-                    <button
+                    <div
                       key={item.tag}
-                      type="button"
-                      onClick={() => {
-                        playTapSound();
-                        hapticTap();
-                        startWeaknessQuiz(
-                          item.tag,
-                          item.questionIds.slice(0, 15),
-                          analytics.effectiveWeaknessBookFilter !== 'all'
-                            ? analytics.effectiveWeaknessBookFilter
-                            : item.primaryBookId,
-                        );
-                      }}
-                      className="w-full min-h-[48px] px-3 py-1.5 rounded-xl bg-elevated/70 hover:bg-elevated border border-border hover:border-brand/40 text-left transition-colors space-y-1"
+                      data-testid="theme-weakness-row"
+                      className="w-full px-3 py-2 rounded-xl bg-elevated/70 border border-border space-y-1.5"
                     >
                       {/* Row 1: Full-width Theme Name (2 lines max, zero truncation) */}
                       <div className="text-xs sm:text-sm font-bold text-ink line-clamp-2 leading-tight">
                         {item.tag}
                       </div>
 
-                      {/* Row 2: Metrics + Action */}
-                      <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs tabular-nums">
-                        <div className="flex items-center gap-2 text-ink-muted flex-wrap">
-                          <span>{item.totalQuestions}問</span>
-                          <span
-                            className={`font-bold ${
-                              metricPct === null
-                                ? 'text-ink-subtle'
-                                : isWeak
-                                  ? 'text-danger'
-                                  : isMid
-                                    ? 'text-warning'
-                                    : 'text-success'
-                            }`}
-                          >
-                            {item.accuracyPct !== null
-                              ? `正答 ${item.accuracyPct}%`
-                              : '未演習'}
-                          </span>
-                          {item.avgRetentionPct !== null && (
-                            <span className="text-[11px] text-ink-muted">
-                              定着率 {item.avgRetentionPct}%
-                            </span>
-                          )}
-                        </div>
-                        <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-brand shrink-0">
-                          <Play className="h-3 w-3 fill-current" aria-hidden="true" />
-                          演習
+                      {/* Row 2: Metrics */}
+                      <div className="flex items-center gap-2.5 text-[11px] sm:text-xs text-ink-muted tabular-nums flex-wrap">
+                        <span>{item.totalQuestions}問</span>
+                        <span
+                          className={`font-bold ${
+                            metricPct === null
+                              ? 'text-ink-subtle'
+                              : isWeak
+                                ? 'text-danger'
+                                : isMid
+                                  ? 'text-warning'
+                                  : 'text-success'
+                          }`}
+                        >
+                          {item.accuracyPct !== null
+                            ? `正答 ${item.accuracyPct}%`
+                            : '未演習'}
                         </span>
+                        {item.avgRetentionPct !== null && (
+                          <span className="text-[11px] text-ink-muted">
+                            定着率 {item.avgRetentionPct}%
+                          </span>
+                        )}
                       </div>
 
                       {/* Progress Bar */}
@@ -1023,7 +984,7 @@ export function AnalyticsScreen() {
                           }}
                         />
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -1132,29 +1093,6 @@ export function AnalyticsScreen() {
                         {coveragePct}%
                       </div>
                     </div>
-                  </div>
-
-                  {/* Weakness Launch CTA (w-full on mobile, right-aligned sm:w-auto on desktop) */}
-                  <div className="flex items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      disabled={book.weakestQuestionIds.length === 0}
-                      onClick={() => {
-                        playTapSound();
-                        hapticTap();
-                        startWeaknessQuiz(
-                          book.title,
-                          book.weakestQuestionIds,
-                          book.bookId,
-                        );
-                      }}
-                      className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl bg-brand-soft hover:bg-brand/15 border border-brand/30 text-brand text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40"
-                    >
-                      <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                      <span className="tabular-nums">
-                        弱点集中演習（{book.weakestQuestionIds.length}問）
-                      </span>
-                    </button>
                   </div>
                 </div>
               );

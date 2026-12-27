@@ -780,11 +780,27 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
       expect(afterQuizSnap.reviewCards.some((c) => c.questionId === qid)).toBe(true);
     }
 
-    // Navigate back Home and confirm streak & today's activity
+    // Navigate back Home and confirm streak, no Flame icon, and immediate Today's Review for missed Q3
     await page.getByRole('button', { name: 'ホームへ' }).click();
     await expect(page.getByText('今日のミッション')).toBeVisible();
     await expect(page.getByText('継続日数')).toBeVisible();
     await expect(page.getByText('継続中')).toBeVisible();
+    await expect(page.getByTestId('mission-streak-col').locator('svg')).toHaveCount(0);
+    await expect(page.getByText('今日の復習はありません')).toHaveCount(0);
+    await expect(page.getByText(/復習待ちが/)).toBeVisible();
+
+    // Verify ReviewHub has NO redundant "直近ミス" tab and shows missed Q3 with 0% retrievability
+    await navTab(page, '復習');
+    await expect(page.getByRole('tab', { name: /直近ミス/ })).toHaveCount(0);
+    await expect(page.getByText('今日の復習はありません')).toHaveCount(0);
+    await expect(page.getByText('定着率 0%').first()).toBeVisible();
+
+    // Verify Analytics is strictly view-only (zero weakness quiz buttons or tap hint)
+    await navTab(page, '分析');
+    await expect(page.getByText('テーマ別の弱点')).toBeVisible();
+    await expect(page.getByText(/弱点集中演習/)).toHaveCount(0);
+    await expect(page.getByText('タップして苦手なテーマだけ演習できます')).toHaveCount(0);
+    await navTab(page, 'ホーム');
 
     // ========================================================================
     // (d) Reload Persistence
@@ -864,6 +880,7 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
         await tfBtn.click();
       }
 
+      await expect(sheet).toHaveCount(1, { timeout: 10_000 });
       await expect(sheet).toBeVisible({ timeout: 10_000 });
       expect(await page.locator('.katex-error').count()).toBe(0);
       const nextBtn = sheet
@@ -871,7 +888,7 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
         .filter({ hasText: /できた|次へ進む/ })
         .first();
       await nextBtn.click();
-      await page.waitForTimeout(250);
+      await expect(sheet).toHaveCount(0, { timeout: 10_000 });
     }
 
     await expect(page.getByText('今回の演習ふりかえり')).toBeVisible({ timeout: 10_000 });
@@ -1028,7 +1045,7 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
     // Soft-delete v2_zeolite_book via Settings -> 教材管理 and ensure zero ghost cards remain
     await navTab(page, '分析');
     await page.getByRole('button', { name: /設定・同期/ }).click();
-    await expect(page.getByText(/アプリバージョン: v3\.2/)).toBeVisible();
+    await expect(page.getByText(/アプリバージョン: v3\.3/)).toBeVisible();
     await page.getByRole('tab', { name: '教材管理' }).click();
     const zeoliteRow = page
       .locator('div.rounded-xl')

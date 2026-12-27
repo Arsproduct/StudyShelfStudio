@@ -78,14 +78,62 @@ export function computeRetrievability(elapsedDays: number, stability: number): n
 }
 
 /**
+ * Returns true when a card's latest attempt is unresolved (Relearning / failed)
+ * or it has been attempted without ever being answered correctly.
+ * Also safely catches legacy v3.2 IndexedDB / synced cards that entered Learning
+ * on a first-attempt miss (`totalAttempts > 0 && totalCorrect === 0`).
+ */
+export function isCardUnresolved(card: ReviewCard): boolean {
+  if (card.masteredExcluded) return false;
+  if (card.state === FSRS_STATE.New && card.reps === 0) return false;
+  if (card.state === FSRS_STATE.Relearning) return true;
+  if (card.totalAttempts > 0 && card.totalCorrect === 0) return true;
+  return false;
+}
+
+/**
  * Computes card's current retrievability at `nowMs`.
+ * Unresolved (Relearning) or never-answered-correctly cards ALWAYS have 0% retrievability.
  */
 export function getCardRetrievability(card: ReviewCard, nowMs: number): number {
-  if (card.state === FSRS_STATE.New || card.stability <= 0 || card.lastReviewedAt === null) {
+  if (
+    card.state === FSRS_STATE.New ||
+    card.stability <= 0 ||
+    card.lastReviewedAt === null ||
+    isCardUnresolved(card)
+  ) {
     return 0;
   }
   const elapsedDays = Math.max(0, (nowMs - card.lastReviewedAt) / MS_PER_DAY);
   return computeRetrievability(elapsedDays, card.stability);
+}
+
+/**
+ * Single source of truth for whether a studied card belongs in Today's Review ("今日").
+ * - Mastered-excluded or never-studied cards are never due.
+ * - Unresolved misses (Relearning / never answered correctly) are ALWAYS immediately due today.
+ * - Once answered correctly, `due` advances to tomorrow+, so same-day cards stay out of "今日"
+ *   until `due` arrives (or a previous-day card's retrievability drops below `targetRetention`).
+ */
+export function isCardDue(
+  card: ReviewCard,
+  nowMs: number,
+  targetRetention: number = DEFAULT_FSRS_PARAMS.targetRetention,
+): boolean {
+  if (card.masteredExcluded) return false;
+  if (card.state === FSRS_STATE.New && card.reps === 0) return false;
+  if (isCardUnresolved(card)) return true;
+  if (card.due <= nowMs) return true;
+
+  const r = getCardRetrievability(card, nowMs);
+  if (r < targetRetention) {
+    const elapsedSinceReview =
+      card.lastReviewedAt === null ? MS_PER_DAY : nowMs - card.lastReviewedAt;
+    if (elapsedSinceReview >= MS_PER_DAY) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -315,7 +363,7 @@ export function scheduleAllRatings(
       const d0 = initDifficulty(rating, weights);
       const nextState =
         rating === FSRS_RATING.Again
-          ? FSRS_STATE.Learning
+          ? FSRS_STATE.Relearning
           : rating === FSRS_RATING.Hard
             ? FSRS_STATE.Learning
             : FSRS_STATE.Review;
@@ -366,21 +414,16 @@ export function scheduleAllRatings(
   }
 
   // Step 2: Compute intervals and enforce strict monotonicity Again < Hard < Good < Easy
-  const againDays = 10 / 1440; // 10 minutes for immediate re-learning
+  // Again (wrong) is due immediately today (0d); any correct answer (Hard/Good/Easy) advances to tomorrow+ (>= 1d).
+  const againDays = 0;
 
   const rawHard = computeNextIntervalDays(nextStates[2].stability, targetRetention, maxInterval);
   const rawGood = computeNextIntervalDays(nextStates[3].stability, targetRetention, maxInterval);
   const rawEasy = computeNextIntervalDays(nextStates[4].stability, targetRetention, maxInterval);
 
-  const hardDays =
-    rawHard < 1
-      ? Math.max(0.5, Number(rawHard.toFixed(2))) // At least 12 hours (0.5d)
-      : Math.min(maxInterval, Math.max(1, Math.round(rawHard)));
+  const hardDays = Math.min(maxInterval, Math.max(1, Math.round(rawHard)));
 
-  const goodDays = Math.min(
-    maxInterval,
-    Math.max(hardDays < 1 ? 1 : hardDays + 1, Math.round(rawGood)),
-  );
+  const goodDays = Math.min(maxInterval, Math.max(hardDays + 1, Math.round(rawGood)));
 
   const easyDays = Math.min(maxInterval, Math.max(goodDays + 1, Math.round(rawEasy)));
 
@@ -484,7 +527,7 @@ export function buildReviewQueue(
     if (card.state === FSRS_STATE.New && card.reps === 0) continue;
 
     const r = getCardRetrievability(card, nowMs);
-    const isDue = card.due <= nowMs || r < targetRetention;
+    const isDue = isCardDue(card, nowMs, targetRetention);
     if (!includeNotDue && !isDue) continue;
 
     const overdueDays = Math.max(0, (nowMs - card.due) / MS_PER_DAY);

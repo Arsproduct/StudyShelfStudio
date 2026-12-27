@@ -1,7 +1,7 @@
 // Daily Goal Progress Ring + Clean 2-Column Progress & Streak Readout
 
 import { motion } from 'motion/react';
-import { Check, Flame } from 'lucide-react';
+import { Check } from 'lucide-react';
 
 export interface StreakRingProps {
   answered: number;
@@ -94,12 +94,18 @@ export function StreakRing({
       </div>
 
       {/* Symmetrical 2-Column Core Metrics: Today's Questions & Streak */}
-      <div className="min-w-0 flex-1 grid grid-cols-2 divide-x divide-border">
-        <div className="pr-3 space-y-1">
-          <div className="text-[11px] font-semibold text-ink-muted whitespace-nowrap">
+      <div
+        data-testid="streak-ring-metrics"
+        className="min-w-0 flex-1 grid grid-cols-2 divide-x divide-border"
+      >
+        <div data-testid="mission-questions-col" className="pr-3 space-y-1 text-left">
+          <div className="text-[11px] font-semibold text-ink-muted leading-4 whitespace-nowrap">
             今日の問題数
           </div>
-          <div className="flex items-baseline gap-1 tabular-nums whitespace-nowrap">
+          <div
+            data-testid="mission-questions-value"
+            className="flex items-baseline gap-1 tabular-nums whitespace-nowrap leading-none"
+          >
             <span className="text-2xl font-extrabold text-ink leading-none">
               {answered}
             </span>
@@ -108,7 +114,8 @@ export function StreakRing({
             </span>
           </div>
           <div
-            className={`text-[11px] font-semibold whitespace-nowrap ${
+            data-testid="mission-questions-sub"
+            className={`text-[11px] font-semibold leading-4 whitespace-nowrap ${
               completed ? 'text-success' : 'text-ink-subtle'
             }`}
           >
@@ -116,25 +123,23 @@ export function StreakRing({
           </div>
         </div>
 
-        <div className="pl-3.5 space-y-1">
-          <div className="text-[11px] font-semibold text-ink-muted whitespace-nowrap">
+        <div data-testid="mission-streak-col" className="pl-3.5 space-y-1 text-left">
+          <div className="text-[11px] font-semibold text-ink-muted leading-4 whitespace-nowrap">
             継続日数
           </div>
-          <div className="flex items-baseline gap-1 tabular-nums whitespace-nowrap">
-            <Flame
-              className={`h-4 w-4 self-center shrink-0 ${
-                currentStreak > 0
-                  ? 'text-amber-500 fill-amber-500/25'
-                  : 'text-ink-subtle'
-              }`}
-              aria-hidden="true"
-            />
+          <div
+            data-testid="mission-streak-value"
+            className="flex items-baseline tabular-nums whitespace-nowrap leading-none"
+          >
             <span className="text-2xl font-extrabold text-ink leading-none">
               {currentStreak}
             </span>
-            <span className="text-xs font-semibold text-ink-muted">日</span>
+            <span className="text-xs font-semibold text-ink-muted ml-0.5">日</span>
           </div>
-          <div className="text-[11px] font-medium text-ink-subtle whitespace-nowrap">
+          <div
+            data-testid="mission-streak-sub"
+            className="text-[11px] font-medium text-ink-subtle leading-4 whitespace-nowrap"
+          >
             {currentStreak > 0 ? '継続中' : '今日から開始'}
           </div>
         </div>

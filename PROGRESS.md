@@ -1,4 +1,4 @@
-# PROGRESS.md — StudyShelf Studio 進捗台帳 ＆ 5層品質ゲート実測記録（v3.2）
+# PROGRESS.md — StudyShelf Studio 進捗台帳 ＆ 5層品質ゲート実測記録（v3.3）
 
 > **運用ルール**:
 > - 新規セッション開始時は必ず本ファイルを確認し、未完了の最初のフェーズから着手する。
@@ -90,6 +90,19 @@
     - `AnalyticsScreen.tsx` & `QuizScreen.tsx`: 有効教材が2件以上のときのみ「テーマ別の弱点」に `ReviewHubScreen.tsx` 統一デザインの教材絞り込みプルダウン（`min-h-[44px] rounded-xl`、既定 `すべての教材`、正式 `title` 表記、`360px` で長文タイトル無崩れ）を表示。タブ件数・一覧・折りたたみ自動リセット・検索欄（8件超または検索語入力中）・選択教材削除時 `'all'` フォールバック・特定教材限定の弱点集中演習を完全連動。
     - `src/domain/gamification.ts` & `AnalyticsScreen.tsx`: `formatKpiCount` と `formatStudyDurationParts`（`100時間` 以上は分省略＋1,000時間以上カンマ区切り）を追加し、4枚KPIカードの数値本体と単位を `clamp()`＋`tabular-nums`＋`leading-7` で統一。`12,345問`・`365日`・`Lv.101 / 258,400 XP`・`99時間59分` / `125時間` の多桁状態でも `360px`〜`1280px` で1行維持・横はみ出しゼロ・同列カード高さ一致を実現。
     - `tests/ui_platform.test.ts` & `tests/e2e/visual_qa.spec.ts`: 多桁フォーマット境界テストおよび Playwright 16ゲート目（`kpiViolations`）＋1教材非表示／複数教材表示＆絞り込み演習＆削除フォールバック検証を追加。`typecheck`（0エラー）/ `test`（71/71）/ `build`（0警告）/ `test:e2e:qa`（5/5 PASS・135チェック×16ゲート全0違反・70枚PNG生成＋実PNG目視合格）/ `test:e2e:journey`（1/1 PASS）全合格。
+
+### 第9部：v3.3 FSRS整合性修正・復習整理・分析「見る専用」純化・ホーム整列（Phase 18）
+- [x] **Phase 18（v3.3 仕様整理・バグ修正・引き算UI徹底）**:
+  - **改修1（FSRS 復習スケジュール ＆ 定着率バグ修正）**: `src/domain/fsrs.ts` に `isCardUnresolved()` / `isCardDue()` を実装。不正解（`Again`）は新規・既存問わず `Relearning`（`due = nowMs`, `scheduledDays = 0`）として即時「今日」へ反映し、1回正解（`Hard`/`Good`/`Easy`）で翌日以降（`>= 1日`）へ進んで「今日」から消える挙動を確立。`Relearning` または未正解（旧IndexedDB/同期データ互換の `totalAttempts > 0 && totalCorrect === 0` 含む）の記憶定着率を必ず `0%` とし、復習・分析・教材詳細の全画面で「正答 0% なのに定着率 100%」矛盾を完全解消。
+  - **改修2（復習タブの重複フィルタ整理）**: `ReviewHubScreen.tsx` から `直近ミス` フィルタタブと不要な `studyLogs` 取得を削除し、`今日` / `高難度` / `除外済み` / `すべて` の4タブ最小構成へ引き締め、`isCardDue` / `isCardUnresolved` へ一本化。
+  - **改修3（分析タブ「見る専用」純化）**: `AnalyticsScreen.tsx` から教材カードの `弱点集中演習` ボタン、テーマ行の `▶ 演習` ボタンおよび `タップして苦手なテーマだけ演習できます` 説明文を全廃し、`useAppStore.ts` / `App.tsx` / `QuizScreen.tsx` の未使用 `startWeaknessQuiz`・`conceptTag` デッドコードを整理。
+  - **改修4（ホーム継続日数の炎アイコン削除＆左詰め整列）**: `StreakRing.tsx` から `Flame` アイコンを削除し、`1日` / `365日` の単位余白を詰めて「今日の問題数」とラベル・数値・補足の左端およびベースライン高さを完全一致させた。
+  - **最終検証実測ログ（v3.3）**:
+    - `npm run typecheck`: **0エラー・0警告**
+    - `npm run test`: **72/72 全合格（6ファイル・0エラー・0警告）**（FSRS即時「今日」・0%定着率・正解後の翌日遷移・旧データ互換・混合バッチ回帰テスト追加）
+    - `npm run build`: **0エラー・0警告（全チャンク < 370kB・PWA precache 71 entries・2444.61 KiB）**
+    - `npm run test:e2e:qa`: **5/5 PASS・4解像度（360×800 / 390×844 / 412×915 / 1280×800）× 135チェック × 全機械ゲート（分析演習ボタン0・復習`直近ミス`0・ホーム炎アイコン0＆ベースライン整列一致・KPI多桁1行・ヒートマップ等間隔・`書籍`0含む）全0違反**＋`360px` / `1280px` 実PNG目視確認合格
+    - `npm run test:e2e:journey`: **1/1 PASS（38.9s・不正解直後の即時「今日」反映＆0%定着率確認・分析「見る専用」確認・オフラインPWA・SHA-256復元・学習記録のみリセット・0エラー）**
 
 ---
 
@@ -214,5 +227,5 @@
 ---
 
 ## 中断メモ / 最終完了ステータス
-- **現在の状態**: **v3.2.2 分析画面の複数教材絞り込み（2件以上限定）・多桁KPI耐性＆4カード整列修正まで全フェーズ完全達成・全テスト（71/71）＆4解像度×3規模Visual QA（135チェック×16ゲート全0違反）＆フルジャーニーE2E（1/1 PASS）全合格・GitHub Pages 本番公開確認完了**。
+- **現在の状態**: **v3.3 FSRS復習・定着率バグ根本修正・復習重複フィルタ削減・分析「見る専用」純化・ホーム継続日数整列まで全品質ゲート（`typecheck` / `test` 72/72 / `build` / `test:e2e:qa` 135チェック0違反＋実PNG目視 / `test:e2e:journey` 1/1 PASS）全合格完了**。
 - **標準教材制作フロー**: `incoming_units/` に資料配置 → 使い方ガイド第1章の定型プロンプト（既定：問題数「おまかせ」）で Antigravity に 3段階制作＆独立ブラインド査読を実行（`output_units/` に保存）→ PC 版アプリ「教材を追加」から取り込み → 設定「同期・データ」で「今すぐ同期」。

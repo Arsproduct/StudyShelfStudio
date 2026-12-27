@@ -167,7 +167,6 @@ export function App() {
             unitId={route.unitId}
             questionIds={route.questionIds}
             targetCount={route.targetCount}
-            conceptTag={route.conceptTag}
             title={route.title}
           />
         );

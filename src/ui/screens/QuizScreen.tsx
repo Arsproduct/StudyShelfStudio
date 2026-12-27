@@ -20,7 +20,6 @@ import {
   Link2,
   Maximize2,
   Minimize2,
-  RotateCcw,
   Sparkles,
   X,
   XCircle,
@@ -1928,17 +1927,9 @@ export function QuizScreen({
                   type="button"
                   disabled={isRecording}
                   onClick={() => void handleRateAndNext(FSRS_RATING.Again)}
-                  className="w-full min-h-[54px] px-4 py-2 rounded-xl bg-danger hover:opacity-95 text-white shadow-sm flex flex-col items-center justify-center transition-opacity disabled:opacity-50"
+                  className="w-full min-h-[54px] px-4 rounded-xl bg-danger hover:opacity-95 text-white text-sm sm:text-base font-extrabold shadow-sm inline-flex items-center justify-center transition-opacity disabled:opacity-50 whitespace-nowrap"
                 >
-                  <span className="text-sm sm:text-base font-extrabold inline-flex items-center gap-1.5 leading-tight">
-                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                    次へ進む
-                  </span>
-                  <span className="text-[11px] font-semibold text-white/85 tabular-nums mt-0.5">
-                    {schedulePreview[FSRS_RATING.Again].intervalLabel === '今すぐ'
-                      ? 'すぐに再復習'
-                      : `${schedulePreview[FSRS_RATING.Again].intervalLabel}後に再復習`}
-                  </span>
+                  次へ進む
                 </button>
               )}
             </div>

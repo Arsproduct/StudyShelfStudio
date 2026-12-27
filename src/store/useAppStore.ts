@@ -79,6 +79,13 @@ export interface EditingQuestionTarget {
   questionId: string;
 }
 
+export interface ReviewFilterPreset {
+  bookId: string;
+  conceptTags: string[];
+  autoSelectTabIfDueEmpty: boolean;
+  nonce: number;
+}
+
 export function getTabForRoute(route: AppRoute): TabId {
   switch (route.name) {
     case 'home':
@@ -124,6 +131,9 @@ interface AppUIState {
   // Global modal triggers (Phase 11 integration)
   editingQuestion: EditingQuestionTarget | null;
 
+  // One-shot handoff preset for Analytics -> ReviewHub theme navigation
+  reviewFilterPreset: ReviewFilterPreset | null;
+
   // Toast notifications
   toasts: ToastMessage[];
 
@@ -149,6 +159,12 @@ interface AppUIState {
   openAnalytics: () => void;
   openSettings: (initialTab?: SettingsTabId) => void;
   openGuide: (chapter?: GuideChapterId) => void;
+  openReviewWithFilter: (options: {
+    bookId?: string;
+    conceptTags?: string[];
+    autoSelectTabIfDueEmpty?: boolean;
+  }) => void;
+  clearReviewFilterPreset: () => void;
 
   // Volatile UI controls
   setOnline: (online: boolean) => void;
@@ -163,6 +179,7 @@ interface AppUIState {
 
 const MAX_HISTORY = 24;
 let toastSeq = 0;
+let reviewPresetSeq = 0;
 
 function defaultOnlineState(): boolean {
   if (typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean') {
@@ -180,6 +197,7 @@ export const useAppStore = create<AppUIState>((set, get) => ({
   isManualSyncing: false,
   lectureClozeMasked: false,
   editingQuestion: null,
+  reviewFilterPreset: null,
   toasts: [],
 
   navigate: (next, options) => {
@@ -309,6 +327,24 @@ export const useAppStore = create<AppUIState>((set, get) => ({
 
   openGuide: (chapter = 'materials') => {
     get().navigate({ name: 'guide', chapter });
+  },
+
+  openReviewWithFilter: (options) => {
+    set({
+      reviewFilterPreset: {
+        bookId: options.bookId ?? 'all',
+        conceptTags: options.conceptTags ?? [],
+        autoSelectTabIfDueEmpty: options.autoSelectTabIfDueEmpty ?? true,
+        nonce: ++reviewPresetSeq,
+      },
+      route: { name: 'review' },
+      activeTab: 'review',
+      history: [],
+    });
+  },
+
+  clearReviewFilterPreset: () => {
+    set({ reviewFilterPreset: null });
   },
 
   setOnline: (online) => set({ isOnline: online }),

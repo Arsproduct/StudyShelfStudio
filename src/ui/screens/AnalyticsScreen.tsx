@@ -113,6 +113,7 @@ export function AnalyticsScreen() {
   const openSettings = useAppStore((s) => s.openSettings);
   const openGuide = useAppStore((s) => s.openGuide);
   const openBook = useAppStore((s) => s.openBook);
+  const openReviewWithFilter = useAppStore((s) => s.openReviewWithFilter);
 
   const [selectedDateKey, setSelectedDateKey] = useState<string>(() =>
     formatLocalDateKey(new Date()),
@@ -940,10 +941,20 @@ export function AnalyticsScreen() {
                           : 'bg-success';
 
                   return (
-                    <div
+                    <button
                       key={item.tag}
+                      type="button"
                       data-testid="theme-weakness-row"
-                      className="w-full px-3 py-2 rounded-xl bg-elevated/70 border border-border space-y-1.5"
+                      onClick={() => {
+                        playTapSound();
+                        hapticTap();
+                        openReviewWithFilter({
+                          bookId: analytics.effectiveWeaknessBookFilter,
+                          conceptTags: [item.tag],
+                          autoSelectTabIfDueEmpty: true,
+                        });
+                      }}
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-elevated/70 border border-border hover:border-brand/50 transition-colors text-left space-y-1.5 cursor-pointer"
                     >
                       {/* Row 1: Full-width Theme Name (2 lines max, zero truncation) */}
                       <div className="text-xs sm:text-sm font-bold text-ink line-clamp-2 leading-tight">
@@ -984,7 +995,7 @@ export function AnalyticsScreen() {
                           }}
                         />
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>

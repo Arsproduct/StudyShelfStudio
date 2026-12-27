@@ -1,15 +1,17 @@
 // Review Hub Screen: FSRS v5 Review Hub
 // - Strict 3-state empty handling (0 books / unattempted / all caught up)
 // - Queue order: 易しい順 (rehab) vs 期限順 (lowest_retention) + 10/20 cap
-// - Horizontal scroll rail quick filters on mobile (no 2+2+1 wrap), book-linked Theme dropdown
+// - Horizontal scroll rail quick filters on mobile, book-linked multi-select weakness-sorted Theme sheet
 // - Slim cards (<= 210px) with 2 direct actions ([解く] + […] menu), initial 10 cards
 
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   BookOpen,
+  Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Edit3,
   EyeOff,
@@ -19,9 +21,11 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Search,
   ShieldCheck,
   Sparkles,
   Tag,
+  X,
 } from 'lucide-react';
 import { db } from '../../storage/db';
 import {
@@ -46,6 +50,14 @@ import {
   isCardUnresolved,
   type ReviewQueueMode,
 } from '../../domain/fsrs';
+import {
+  buildReviewThemeSummaries,
+  formatReviewThemesQuizTitle,
+  formatSelectedThemesSummary,
+  matchesSelectedThemes,
+  reconcileSelectedThemes,
+  shouldShowThemeSearch,
+} from '../../domain/reviewThemeFilter';
 import { useAppStore } from '../../store/useAppStore';
 import { MathText } from '../components/MathText';
 import { SyncStatusBadge } from '../components/SyncStatusBadge';
@@ -151,10 +163,15 @@ export function ReviewHubScreen() {
   const selectTab = useAppStore((s) => s.selectTab);
   const openWorkflow = useAppStore((s) => s.openWorkflow);
   const pushToast = useAppStore((s) => s.pushToast);
+  const reviewFilterPreset = useAppStore((s) => s.reviewFilterPreset);
+  const clearReviewFilterPreset = useAppStore((s) => s.clearReviewFilterPreset);
 
   const [quickFilter, setQuickFilter] = useState<QuickFilterId>('due');
   const [selectedBookId, setSelectedBookId] = useState<string>('all');
-  const [selectedConceptTag, setSelectedConceptTag] = useState<string>('all');
+  const [selectedConceptTags, setSelectedConceptTags] = useState<string[]>([]);
+  const [themeSheetOpen, setThemeSheetOpen] = useState<boolean>(false);
+  const [draftSelectedTags, setDraftSelectedTags] = useState<string[]>([]);
+  const [themeSearchQuery, setThemeSearchQuery] = useState<string>('');
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [confirmResetId, setConfirmResetId] = useState<string | null>(null);
   const [visibleLimit, setVisibleLimit] = useState<number>(10);
@@ -224,47 +241,48 @@ export function ReviewHubScreen() {
       }
     }
 
-    // Book-scoped theme aggregation (never mixes tags from other books)
+    // Book-scoped weakness-sorted theme summaries (never mixes tags from other books)
     const bookScopedEntries =
       selectedBookId === 'all'
         ? allEntries
         : allEntries.filter((e) => e.bookId === selectedBookId);
 
-    const conceptTagCounts = new Map<string, number>();
-    for (const e of bookScopedEntries) {
-      const tag = e.question.concept_tag.trim();
-      if (tag) {
-        conceptTagCounts.set(tag, (conceptTagCounts.get(tag) ?? 0) + 1);
-      }
-    }
-    const conceptTagOptions = Array.from(conceptTagCounts.entries())
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ja'))
-      .map(([tag, count]) => ({ tag, count }));
+    const conceptThemeOptions = buildReviewThemeSummaries(
+      bookScopedEntries.map((e) => ({
+        conceptTag: e.question.concept_tag,
+        hasHistory: e.hasHistory,
+        retrievability: e.retrievability,
+        totalAttempts: e.card?.totalAttempts ?? 0,
+        totalCorrect: e.card?.totalCorrect ?? 0,
+      })),
+    );
 
-    const effectiveConceptTag =
-      selectedConceptTag === 'all' || conceptTagCounts.has(selectedConceptTag)
-        ? selectedConceptTag
-        : 'all';
+    const effectiveSelectedThemes = reconcileSelectedThemes(
+      selectedConceptTags,
+      conceptThemeOptions,
+    );
 
-    // Build FSRS review queue over active book questions only
+    const scopedEntries = bookScopedEntries.filter((e) =>
+      matchesSelectedThemes(e.question.concept_tag, effectiveSelectedThemes),
+    );
+
+    const scopedQuestionIds =
+      effectiveSelectedThemes.length > 0
+        ? new Set(scopedEntries.map((e) => e.question.question_id))
+        : null;
+
+    // Build FSRS review queue over active book & selected themes (OR union)
     const allDueQueued = buildReviewQueue(activeCards, nowMs, {
       mode: settings.reviewQueueMode,
       limit: 9999,
       targetRetention: settings.targetRetention,
       bookId: selectedBookId !== 'all' ? selectedBookId : undefined,
-    });
+    }).filter((item) => !scopedQuestionIds || scopedQuestionIds.has(item.card.questionId));
     const sessionQueue = allDueQueued.slice(0, settings.reviewSessionLimit);
 
     const queueOrderMap = new Map(
       allDueQueued.map((item, idx) => [item.card.questionId, idx]),
     );
-
-    const scopedEntries = bookScopedEntries.filter((e) => {
-      if (effectiveConceptTag !== 'all' && e.question.concept_tag !== effectiveConceptTag) {
-        return false;
-      }
-      return true;
-    });
 
     const counts: Record<QuickFilterId, number> = {
       due: scopedEntries.filter((e) => e.isDue).length,
@@ -312,17 +330,91 @@ export function ReviewHubScreen() {
       sessionQueue,
       counts,
       filtered,
-      conceptTagOptions,
-      effectiveConceptTag,
+      conceptThemeOptions,
+      effectiveSelectedThemes,
     };
-  }, [liveData, quickFilter, selectedBookId, selectedConceptTag]);
+  }, [liveData, quickFilter, selectedBookId, selectedConceptTags]);
+
+  // Apply one-shot filter handoff from AnalyticsScreen once live data is ready
+  useEffect(() => {
+    if (!liveData || !reviewFilterPreset) return;
+    const { books, units, reviewCards, settings } = liveData;
+    const nowMs = Date.now();
+
+    const targetBookId =
+      reviewFilterPreset.bookId !== 'all' &&
+      books.some((b) => b.bookId === reviewFilterPreset.bookId)
+        ? reviewFilterPreset.bookId
+        : 'all';
+
+    const activeBookIdSet = new Set(books.map((b) => b.bookId));
+    const activeQuestionIds = collectActiveQuestionIds(books, units);
+    const activeCards = filterActiveReviewCards(reviewCards, activeQuestionIds);
+    const cardMap = new Map(activeCards.map((c) => [c.questionId, c]));
+
+    const scopedUnits = units.filter(
+      (u) =>
+        activeBookIdSet.has(u.bookId) &&
+        (targetBookId === 'all' || u.bookId === targetBookId),
+    );
+
+    const availableTags = new Set<string>();
+    for (const u of scopedUnits) {
+      for (const q of u.data.questions) {
+        const tag = q.concept_tag.trim();
+        if (tag) availableTags.add(tag);
+      }
+    }
+
+    const nextTags = reconcileSelectedThemes(
+      reviewFilterPreset.conceptTags,
+      Array.from(availableTags),
+    );
+
+    let dueCount = 0;
+    for (const u of scopedUnits) {
+      for (const q of u.data.questions) {
+        if (!matchesSelectedThemes(q.concept_tag, nextTags)) continue;
+        const card = cardMap.get(q.question_id);
+        if (card && isCardDue(card, nowMs, settings.targetRetention)) {
+          dueCount += 1;
+        }
+      }
+    }
+
+    setSelectedBookId(targetBookId);
+    setSelectedConceptTags(nextTags);
+    setVisibleLimit(10);
+    setOpenMenuId(null);
+    setThemeSheetOpen(false);
+    if (reviewFilterPreset.autoSelectTabIfDueEmpty) {
+      setQuickFilter(dueCount > 0 ? 'due' : 'all');
+    }
+    clearReviewFilterPreset();
+  }, [liveData, reviewFilterPreset, clearReviewFilterPreset]);
 
   // Keep state synced when switching book invalidates previous theme selection
   useEffect(() => {
-    if (derived && derived.effectiveConceptTag !== selectedConceptTag) {
-      setSelectedConceptTag('all');
+    if (!derived || reviewFilterPreset) return;
+    const isSame =
+      derived.effectiveSelectedThemes.length === selectedConceptTags.length &&
+      derived.effectiveSelectedThemes.every((t, idx) => t === selectedConceptTags[idx]);
+    if (!isSame) {
+      setSelectedConceptTags(derived.effectiveSelectedThemes);
     }
-  }, [derived, selectedConceptTag]);
+  }, [derived, selectedConceptTags, reviewFilterPreset]);
+
+  // Close theme selector sheet safely on Escape key
+  useEffect(() => {
+    if (!themeSheetOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setThemeSheetOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [themeSheetOpen]);
 
   if (!derived) {
     return (
@@ -344,12 +436,20 @@ export function ReviewHubScreen() {
     sessionQueue,
     counts,
     filtered,
-    conceptTagOptions,
-    effectiveConceptTag,
+    conceptThemeOptions,
+    effectiveSelectedThemes,
   } = derived;
 
   const isRehabMode = settings.reviewQueueMode === 'rehab';
   const sessionLimit = settings.reviewSessionLimit === 20 ? 20 : 10;
+  const showThemeSearch = shouldShowThemeSearch(conceptThemeOptions.length);
+  const normalizedThemeQuery = themeSearchQuery.trim().toLowerCase();
+  const visibleThemeOptions =
+    showThemeSearch && normalizedThemeQuery
+      ? conceptThemeOptions.filter((opt) =>
+          opt.tag.toLowerCase().includes(normalizedThemeQuery),
+        )
+      : conceptThemeOptions;
 
   const handleModeChange = (mode: ReviewQueueMode) => {
     if (settings.reviewQueueMode === mode) return;
@@ -374,7 +474,11 @@ export function ReviewHubScreen() {
       bookId: selectedBookId !== 'all' ? selectedBookId : undefined,
       questionIds: ids,
       targetCount: ids.length,
-      title: `今日の復習（${ids.length}問）`,
+      title: formatReviewThemesQuizTitle(
+        effectiveSelectedThemes,
+        '今日の復習',
+        ids.length,
+      ),
     });
   };
 
@@ -393,8 +497,36 @@ export function ReviewHubScreen() {
       bookId: selectedBookId !== 'all' ? selectedBookId : undefined,
       questionIds: actionable.map((e) => e.question.question_id),
       targetCount: actionable.length,
-      title: `${labelMap[quickFilter]}（${actionable.length}問）`,
+      title: formatReviewThemesQuizTitle(
+        effectiveSelectedThemes,
+        labelMap[quickFilter],
+        actionable.length,
+      ),
     });
+  };
+
+  const handleOpenThemeSheet = () => {
+    playTapSound();
+    hapticTap();
+    setDraftSelectedTags(effectiveSelectedThemes);
+    setThemeSearchQuery('');
+    setThemeSheetOpen(true);
+  };
+
+  const handleToggleDraftTheme = (tag: string) => {
+    playTapSound();
+    setDraftSelectedTags((prev) =>
+      prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag],
+    );
+  };
+
+  const handleApplyThemes = () => {
+    playTapSound();
+    hapticTap();
+    setSelectedConceptTags(draftSelectedTags);
+    setVisibleLimit(10);
+    setOpenMenuId(null);
+    setThemeSheetOpen(false);
   };
 
   const handleToggleMastered = async (entry: EnrichedReviewEntry) => {
@@ -481,7 +613,7 @@ export function ReviewHubScreen() {
             </button>
           </div>
         </section>
-      ) : totalLearnedCount === 0 ? (
+      ) : totalLearnedCount === 0 && effectiveSelectedThemes.length === 0 ? (
         /* State 2: Books Exist, But Zero Questions Attempted Yet */
         <section className="card-editorial rounded-2xl p-6 sm:p-8 text-center space-y-4">
           <div className="h-12 w-12 rounded-2xl bg-brand-soft text-brand flex items-center justify-center mx-auto">
@@ -684,7 +816,7 @@ export function ReviewHubScreen() {
               })}
             </div>
 
-            {/* Book & Theme Dropdown Filters */}
+            {/* Book Dropdown & Multi-Select Theme Sheet Trigger (Uniform 1-line controls) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label className="flex items-center gap-2 min-h-[44px] px-3 rounded-xl bg-elevated border border-border text-xs">
                 <BookOpen className="h-4 w-4 text-ink-muted shrink-0" aria-hidden="true" />
@@ -695,6 +827,7 @@ export function ReviewHubScreen() {
                   onChange={(e) => {
                     setSelectedBookId(e.target.value);
                     setVisibleLimit(10);
+                    setThemeSheetOpen(false);
                   }}
                   className="flex-1 min-w-0 bg-transparent text-ink font-semibold focus:outline-none py-2"
                 >
@@ -709,28 +842,25 @@ export function ReviewHubScreen() {
                 </select>
               </label>
 
-              <label className="flex items-center gap-2 min-h-[44px] px-3 rounded-xl bg-elevated border border-border text-xs">
+              <button
+                type="button"
+                data-testid="review-theme-trigger"
+                aria-label="テーマフィルタ"
+                aria-haspopup="dialog"
+                aria-expanded={themeSheetOpen}
+                onClick={handleOpenThemeSheet}
+                className="flex items-center gap-2 min-h-[44px] px-3 rounded-xl bg-elevated border border-border hover:border-border-strong text-xs transition-colors min-w-0 w-full text-left"
+              >
                 <Tag className="h-4 w-4 text-ink-muted shrink-0" aria-hidden="true" />
                 <span className="text-ink-muted font-semibold shrink-0">テーマ</span>
-                <select
-                  aria-label="テーマフィルタ"
-                  value={effectiveConceptTag}
-                  onChange={(e) => {
-                    setSelectedConceptTag(e.target.value);
-                    setVisibleLimit(10);
-                  }}
-                  className="flex-1 min-w-0 bg-transparent text-ink font-semibold focus:outline-none py-2"
-                >
-                  <option value="all" className="bg-surface text-ink">
-                    すべてのテーマ（{conceptTagOptions.length}）
-                  </option>
-                  {conceptTagOptions.map((opt) => (
-                    <option key={opt.tag} value={opt.tag} className="bg-surface text-ink">
-                      {opt.tag}（{opt.count}問）
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <span className="flex-1 min-w-0 text-ink font-semibold truncate">
+                  {formatSelectedThemesSummary(
+                    effectiveSelectedThemes,
+                    conceptThemeOptions.length,
+                  )}
+                </span>
+                <ChevronDown className="h-4 w-4 text-ink-muted shrink-0" aria-hidden="true" />
+              </button>
             </div>
 
             {filtered.length > 0 && quickFilter !== 'excluded' && (
@@ -1015,6 +1145,148 @@ export function ReviewHubScreen() {
           )}
         </>
       )}
+
+      {/* Multi-Select Weakness-Sorted Theme Selector Sheet (Bottom Sheet on Mobile, Modal on PC) */}
+      <AnimatePresence>
+        {themeSheetOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="テーマを選択"
+            data-testid="review-theme-sheet"
+            onClick={() => setThemeSheetOpen(false)}
+            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          >
+            <motion.div
+              initial={{ y: 24, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 24, opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md max-h-[82dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-surface border-t sm:border border-border shadow-2xl overflow-hidden"
+            >
+              {/* Header */}
+              <div className="shrink-0 px-4 py-3 border-b border-border flex items-center justify-between gap-2">
+                <h2 className="text-sm sm:text-base font-bold text-ink">
+                  テーマを選択
+                </h2>
+                <button
+                  type="button"
+                  aria-label="テーマ選択を閉じる"
+                  onClick={() => {
+                    playTapSound();
+                    setThemeSheetOpen(false);
+                  }}
+                  className="min-w-[44px] min-h-[44px] -mr-1.5 rounded-xl flex items-center justify-center text-ink-muted hover:text-ink hover:bg-elevated transition-colors shrink-0"
+                >
+                  <X className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </div>
+
+              {/* Conditional Search Input (Shown ONLY when >= 9 themes) */}
+              {showThemeSearch && (
+                <div className="shrink-0 px-4 pt-3">
+                  <label className="flex items-center gap-2 min-h-[44px] px-3 rounded-xl bg-elevated border border-border focus-within:border-brand transition-colors">
+                    <Search className="h-4 w-4 text-ink-subtle shrink-0" aria-hidden="true" />
+                    <input
+                      type="search"
+                      data-testid="review-theme-search"
+                      value={themeSearchQuery}
+                      onChange={(e) => setThemeSearchQuery(e.target.value)}
+                      placeholder="テーマを検索..."
+                      aria-label="テーマを検索"
+                      className="flex-1 min-w-0 bg-transparent text-xs sm:text-sm text-ink placeholder:text-ink-subtle focus:outline-none"
+                    />
+                  </label>
+                </div>
+              )}
+
+              {/* Weakness-Sorted Multi-Select Theme List */}
+              <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-1.5 scroll-thin">
+                {visibleThemeOptions.length === 0 ? (
+                  <p className="text-xs text-ink-muted text-center py-6">
+                    該当するテーマがありません。
+                  </p>
+                ) : (
+                  visibleThemeOptions.map((opt) => {
+                    const checked = draftSelectedTags.includes(opt.tag);
+                    const retentionCls =
+                      opt.avgRetentionPct === null
+                        ? 'text-ink-subtle'
+                        : opt.avgRetentionPct < 70
+                          ? 'text-danger'
+                          : opt.avgRetentionPct < 90
+                            ? 'text-warning'
+                            : 'text-success';
+                    return (
+                      <button
+                        key={opt.tag}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={checked}
+                        data-testid="review-theme-option"
+                        onClick={() => handleToggleDraftTheme(opt.tag)}
+                        className={`w-full min-h-[52px] px-3 py-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-colors ${
+                          checked
+                            ? 'bg-brand-soft border-brand/45 text-ink'
+                            : 'bg-elevated/60 border-border hover:border-border-strong text-ink'
+                        }`}
+                      >
+                        <span
+                          className={`h-5 w-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                            checked
+                              ? 'bg-brand border-brand text-white'
+                              : 'bg-surface border-border-strong'
+                          }`}
+                          aria-hidden="true"
+                        >
+                          {checked && <Check className="h-3.5 w-3.5" />}
+                        </span>
+                        <span className="flex-1 min-w-0 text-xs sm:text-sm font-semibold text-ink truncate">
+                          {opt.tag}
+                        </span>
+                        <span className="shrink-0 flex items-center gap-2 text-[11px] font-semibold tabular-nums whitespace-nowrap">
+                          <span className="text-ink-muted">{opt.totalQuestions}問</span>
+                          <span className={retentionCls}>
+                            {opt.avgRetentionPct !== null
+                              ? `定着 ${opt.avgRetentionPct}%`
+                              : '未演習'}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Balanced Footer Actions */}
+              <div className="shrink-0 px-4 pt-3 pb-3 pb-safe border-t border-border bg-surface grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={draftSelectedTags.length === 0}
+                  onClick={() => {
+                    playTapSound();
+                    setDraftSelectedTags([]);
+                  }}
+                  className="min-h-[44px] px-3 rounded-xl border border-border bg-elevated hover:border-border-strong text-xs sm:text-sm font-semibold text-ink disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  すべて解除
+                </button>
+                <button
+                  type="button"
+                  onClick={handleApplyThemes}
+                  className="min-h-[44px] px-3 rounded-xl bg-brand hover:bg-brand-hover text-white text-xs sm:text-sm font-bold shadow-xs transition-colors"
+                >
+                  適用
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

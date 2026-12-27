@@ -686,10 +686,11 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
       (await readDbSnapshot(page)).bookScores.find((s) => s.bookId === 'sample_kinetics_01')
         ?.score ?? 0;
 
-    // Q3: true_false -> Answer WRONG intentionally (○ when answer is false) -> Again (次へ進む)
+    // Q3: true_false -> Answer WRONG intentionally (○ when answer is false) -> Again (次へ進む, NO すぐに再復習)
     await page.locator('main button').filter({ hasText: '○' }).first().click();
-    await expect(sheet.getByRole('button', { name: /次へ進む/ })).toBeVisible();
-    await rateAndAdvance(/次へ進む/);
+    await expect(sheet.getByRole('button', { name: '次へ進む', exact: true })).toBeVisible();
+    await expect(sheet.getByText(/すぐに再復習|後に再復習/)).toHaveCount(0);
+    await rateAndAdvance(/^次へ進む$/);
 
     // Verify normal practice WRONG answer NEVER decreases ability score!
     await expect(page.getByText('4 / 7')).toBeVisible();
@@ -796,10 +797,46 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
     await expect(page.getByText('定着率 0%').first()).toBeVisible();
 
     // Verify Analytics is strictly view-only (zero weakness quiz buttons or tap hint)
+    // AND tapping a theme row seamlessly hands off to ReviewHub without an empty screen
     await navTab(page, '分析');
     await expect(page.getByText('テーマ別の弱点')).toBeVisible();
     await expect(page.getByText(/弱点集中演習/)).toHaveCount(0);
     await expect(page.getByText('タップして苦手なテーマだけ演習できます')).toHaveCount(0);
+
+    const analyticsFirstTheme = page.getByTestId('theme-weakness-row').first();
+    const tappedThemeName = (
+      await analyticsFirstTheme.locator('div').first().innerText()
+    ).trim();
+    await analyticsFirstTheme.click();
+    await expect(page.getByRole('heading', { name: '復習', exact: true })).toBeVisible();
+    await expect(page.getByTestId('review-theme-trigger')).toContainText(tappedThemeName);
+    await expect(page.locator('main article.card-editorial').first()).toBeVisible();
+
+    // Open ReviewHub multi-select theme sheet:
+    // Across all 3 books there are 9 themes (>= 9 -> search bar visible!).
+    await page.getByTestId('review-theme-trigger').click();
+    const journeyThemeSheet = page.getByTestId('review-theme-sheet');
+    await expect(journeyThemeSheet).toBeVisible();
+    await expect(page.getByTestId('review-theme-search')).toBeVisible();
+    await journeyThemeSheet.getByRole('button', { name: 'すべて解除' }).click();
+    await journeyThemeSheet.getByTestId('review-theme-option').nth(0).click();
+    await journeyThemeSheet.getByTestId('review-theme-option').nth(1).click();
+    await journeyThemeSheet.getByRole('button', { name: '適用' }).click();
+    await expect(journeyThemeSheet).toBeHidden();
+    await expect(page.getByTestId('review-theme-trigger')).toContainText('2テーマ選択中');
+
+    // Switch book to sample_kinetics_01 (6 themes <= 8 -> search bar hidden & invalid themes reconciled)
+    await page.getByLabel('教材フィルタ').selectOption('sample_kinetics_01');
+    await page.getByTestId('review-theme-trigger').click();
+    await expect(journeyThemeSheet).toBeVisible();
+    await expect(page.getByTestId('review-theme-search')).toHaveCount(0);
+    if (await journeyThemeSheet.getByRole('button', { name: 'すべて解除' }).isEnabled()) {
+      await journeyThemeSheet.getByRole('button', { name: 'すべて解除' }).click();
+    }
+    await journeyThemeSheet.getByRole('button', { name: '適用' }).click();
+    await expect(page.getByTestId('review-theme-trigger')).toContainText('すべてのテーマ (6)');
+    await page.getByLabel('教材フィルタ').selectOption('all');
+    await expect(page.getByTestId('review-theme-trigger')).toContainText('すべてのテーマ (9)');
     await navTab(page, 'ホーム');
 
     // ========================================================================
@@ -1045,7 +1082,7 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
     // Soft-delete v2_zeolite_book via Settings -> 教材管理 and ensure zero ghost cards remain
     await navTab(page, '分析');
     await page.getByRole('button', { name: /設定・同期/ }).click();
-    await expect(page.getByText(/アプリバージョン: v3\.3/)).toBeVisible();
+    await expect(page.getByText(/アプリバージョン: v3\.4/)).toBeVisible();
     await page.getByRole('tab', { name: '教材管理' }).click();
     const zeoliteRow = page
       .locator('div.rounded-xl')

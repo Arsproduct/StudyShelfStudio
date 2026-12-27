@@ -682,6 +682,7 @@ async function auditScreen(
       },
       { name: 'old_review_sort_long', re: /思い出しやすい順|忘れかけ優先/ },
       { name: 'home_mission_noise', re: /今日のリング完成|今日解いて継続/ },
+      { name: 'redundant_re_review_label', re: /すぐに再復習|後に再復習/ },
       { name: 'raw_dev_jargon', re: /\b(?:FSRS|IRT-CAT|prompt_html|source_metrics|independent_blind)\b/ },
     ];
     for (const pat of FORBIDDEN_PATTERNS) {
@@ -1360,8 +1361,16 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       // Advance Q3 (true_false) -> answer WRONG intentionally so Again sheet & miss review work!
       await expect(page.getByText('3 / 7')).toBeVisible();
       await page.locator('main button').filter({ hasText: '○' }).first().click();
-      await expect(page.getByRole('button', { name: /次へ進む/ })).toBeVisible();
-      await page.getByRole('button', { name: /次へ進む/ }).click();
+      const wrongSheet = page.locator('section[aria-label="解説ボトムシート"]');
+      await expect(wrongSheet).toBeVisible();
+      const wrongNextBtn = wrongSheet.getByRole('button', { name: '次へ進む', exact: true });
+      await expect(wrongNextBtn).toBeVisible();
+      await expect(wrongSheet.getByText(/すぐに再復習|後に再復習/)).toHaveCount(0);
+      await auditScreen(page, vp, '06b_quiz_wrong_sheet', collector, {
+        screenshotName: '06b_quiz_wrong_sheet',
+        isOverlayActive: true,
+      });
+      await wrongNextBtn.click();
 
       // Q4 (cloze_choice + bar chart + KaTeX) -> Audit & capture bar chart!
       await expect(page.getByText('4 / 7')).toBeVisible();
@@ -1487,6 +1496,42 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       await page.getByRole('button', { name: '易しい順', exact: true }).click();
       await waitForUiSettled(page);
 
+      // Test Multi-Select Weakness-Sorted Theme Sheet (<= 8 themes: search bar MUST be hidden)
+      const themeTrigger = page.getByTestId('review-theme-trigger');
+      await expect(themeTrigger).toContainText(/すべてのテーマ \(\d+\)/);
+      await themeTrigger.click();
+      const themeSheet = page.getByTestId('review-theme-sheet');
+      await expect(themeSheet).toBeVisible();
+      await expect(page.getByTestId('review-theme-search')).toHaveCount(0);
+
+      await auditScreen(page, vp, '08c_review_theme_sheet', collector, {
+        screenshotName: '08c_review_theme_sheet',
+        isOverlayActive: true,
+      });
+
+      const themeOptions = themeSheet.getByTestId('review-theme-option');
+      const optionCount = await themeOptions.count();
+      expect(optionCount).toBeGreaterThanOrEqual(2);
+      await themeOptions.nth(0).click();
+      await themeOptions.nth(1).click();
+      await themeSheet.getByRole('button', { name: '適用' }).click();
+      await expect(themeSheet).toBeHidden();
+      await expect(themeTrigger).toContainText('2テーマ選択中');
+
+      // Re-open, clear all & apply -> returns to all themes
+      await themeTrigger.click();
+      await expect(themeSheet).toBeVisible();
+      await themeSheet.getByRole('button', { name: 'すべて解除' }).click();
+      await themeSheet.getByRole('button', { name: '適用' }).click();
+      await expect(themeSheet).toBeHidden();
+      await expect(themeTrigger).toContainText(/すべてのテーマ \(\d+\)/);
+
+      // Re-open and close safely via Escape key
+      await themeTrigger.click();
+      await expect(themeSheet).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(themeSheet).toBeHidden();
+
       // ------------------------------------------------------------------
       // 11b. Question Editor Modal (opened from ReviewHub card […] menu)
       // ------------------------------------------------------------------
@@ -1534,6 +1579,19 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
         scrollToTopBeforeShot: false,
         scrollSelectorBeforeShot: 'text=テーマ別の弱点',
       });
+
+      // Verify Analytics theme row tap seamlessly opens ReviewHub with that theme pre-selected (zero empty state)
+      const firstWeakThemeRow = page.getByTestId('theme-weakness-row').first();
+      const tappedThemeText = (
+        await firstWeakThemeRow.locator('div').first().innerText()
+      ).trim();
+      await firstWeakThemeRow.click();
+      await waitForUiSettled(page);
+      await expect(page.getByRole('heading', { name: '復習', exact: true })).toBeVisible();
+      await expect(page.getByTestId('review-theme-trigger')).toContainText(tappedThemeText);
+      await expect(page.locator('main article.card-editorial').first()).toBeVisible();
+      await navClick('分析');
+      await expect(page.getByRole('heading', { name: '分析・ツール' })).toBeVisible();
 
       // ------------------------------------------------------------------
       // 10. Unified Material Import Screen ("教材を追加" — Single Pipeline)
@@ -1628,7 +1686,7 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       await expect(page.getByRole('heading', { name: '設定', exact: true })).toBeVisible();
 
       // Tab 1: 学習・表示 (+ App Version visible)
-      await expect(page.getByText(/アプリバージョン: v3\.3/)).toBeVisible();
+      await expect(page.getByText(/アプリバージョン: v3\.4/)).toBeVisible();
       await expect(
         page.getByRole('button', { name: '最新バージョンを確認・再読み込み' }),
       ).toBeVisible();
@@ -1712,7 +1770,21 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
         mobileOnlyScreenshot: true,
       });
 
+      // Dark 3b: ReviewHub Theme Selection Sheet (Dark Mode)
+      await navClick('復習');
+      await expect(page.getByRole('heading', { name: '復習', exact: true })).toBeVisible();
+      await page.getByTestId('review-theme-trigger').click();
+      await expect(page.getByTestId('review-theme-sheet')).toBeVisible();
+      await auditScreen(page, vp, '15b_dark_review_theme_sheet', collector, {
+        screenshotName: '15b_dark_review_theme_sheet',
+        isOverlayActive: true,
+      });
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('review-theme-sheet')).toBeHidden();
+
       // Dark 4: Quiz + Seamless Explanation Bottom Sheet
+      await navClick('本棚');
+      await page.locator('main').getByRole('button', { name: '開く', exact: true }).first().click();
       await page.getByRole('button', { name: /演習\s*\(7問\)/ }).first().click();
       await expect(page.getByText('1 / 7')).toBeVisible();
       await page
@@ -2067,6 +2139,51 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
     expect(reviewMetrics.scrollHeight).toBeLessThanOrEqual(vp.height * 4.5);
     await auditScreen(page, vp, 'scale_heavy_review_360', collector);
 
+    // Gate 5a-2: Heavy-data (>= 9 themes) Theme Sheet MUST show search bar, support multi-select OR union & clean quiz header
+    const heavyThemeTrigger = page.getByTestId('review-theme-trigger');
+    await heavyThemeTrigger.click();
+    const heavyThemeSheet = page.getByTestId('review-theme-sheet');
+    await expect(heavyThemeSheet).toBeVisible();
+    const heavyThemeSearch = page.getByTestId('review-theme-search');
+    await expect(heavyThemeSearch).toBeVisible();
+    await auditScreen(page, vp, 'scale_heavy_review_theme_sheet_360', collector, {
+      screenshotName: 'scale_heavy_review_theme_sheet',
+      isOverlayActive: true,
+    });
+
+    // Search and select 2 themes, apply, and verify OR union + book-switch reconciliation + clean quiz title
+    await heavyThemeSearch.fill('共通テーマ');
+    await waitForUiSettled(page);
+    await heavyThemeSheet.getByTestId('review-theme-option').first().click();
+    await heavyThemeSearch.fill('');
+    await waitForUiSettled(page);
+    await heavyThemeSheet.getByTestId('review-theme-option').nth(1).click();
+    await heavyThemeSheet.getByRole('button', { name: '適用' }).click();
+    await expect(heavyThemeSheet).toBeHidden();
+    await expect(heavyThemeTrigger).toContainText('2テーマ選択中');
+
+    // Book switch reconciliation: switching to heavy_b3 (which lacks '共通テーマ') drops invalid selections cleanly
+    await page.getByLabel('教材フィルタ').selectOption('heavy_b3');
+    await waitForUiSettled(page);
+    await expect(heavyThemeTrigger).toContainText(/すべてのテーマ \(\d+\)/);
+
+    // Switch back to all books, select 2 themes, and launch review quiz to verify concise 1-line header
+    await page.getByLabel('教材フィルタ').selectOption('all');
+    await waitForUiSettled(page);
+    await heavyThemeTrigger.click();
+    await expect(heavyThemeSheet).toBeVisible();
+    await heavyThemeSheet.getByTestId('review-theme-option').nth(0).click();
+    await heavyThemeSheet.getByTestId('review-theme-option').nth(1).click();
+    await heavyThemeSheet.getByRole('button', { name: '適用' }).click();
+    await expect(heavyThemeTrigger).toContainText('2テーマ選択中');
+
+    await page.getByRole('button', { name: /復習を始める（\d+問）/ }).click();
+    await expect(page.locator('header h1')).toContainText('テーマ復習 (2テーマ)');
+    await page.getByRole('button', { name: '演習を終了' }).click();
+    await page.getByRole('button', { name: '終了する' }).click();
+    await expect(page.getByRole('heading', { name: '復習', exact: true })).toBeVisible();
+    await expect(page.getByTestId('review-theme-trigger')).toContainText(/すべてのテーマ \(\d+\)/);
+
     // Gate 5b: Analytics heavy-data (360px Light) — Multi-digit KPIs + Book Filter + 40 Themes
     await page
       .locator('nav[aria-label="ボトムナビゲーション"] button')
@@ -2166,7 +2283,49 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
         .filter({ hasText: '共通テーマ：速度論と平衡' })
         .first(),
     ).toContainText('2問');
-    await page.getByLabel('テーマを検索').fill('');
+
+    // Tapping a theme row while heavy_b2 is filtered hands off both bookId='heavy_b2' and that theme to ReviewHub (due > 0 -> '今日')
+    await page
+      .getByTestId('theme-weakness-card')
+      .getByTestId('theme-weakness-row')
+      .filter({ hasText: '共通テーマ：速度論と平衡' })
+      .first()
+      .click();
+    await waitForUiSettled(page);
+    await expect(page.getByRole('heading', { name: '復習', exact: true })).toBeVisible();
+    await expect(page.getByLabel('教材フィルタ')).toHaveValue('heavy_b2');
+    await expect(page.getByTestId('review-theme-trigger')).toContainText('共通テーマ：速度論と平衡');
+    await expect(page.getByRole('tab', { name: /今日/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('main article.card-editorial')).toHaveCount(2);
+
+    // Return to Analytics, tap an unattempted theme (due === 0) -> auto-switches to 'すべて' tab (zero empty screen!)
+    await page
+      .locator('nav[aria-label="ボトムナビゲーション"] button')
+      .filter({ hasText: '分析' })
+      .first()
+      .click();
+    await waitForUiSettled(page);
+    await page.getByRole('tab', { name: /未演習/ }).click();
+    await waitForUiSettled(page);
+    const firstUnattemptedRow = page
+      .getByTestId('theme-weakness-card')
+      .getByTestId('theme-weakness-row')
+      .first();
+    const unattemptedTag = (
+      await firstUnattemptedRow.locator('div').first().innerText()
+    ).trim();
+    await firstUnattemptedRow.click();
+    await waitForUiSettled(page);
+    await expect(page.getByRole('heading', { name: '復習', exact: true })).toBeVisible();
+    await expect(page.getByTestId('review-theme-trigger')).toContainText(unattemptedTag);
+    await expect(page.getByRole('tab', { name: /すべて/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('main article.card-editorial').first()).toBeVisible();
+
+    await page
+      .locator('nav[aria-label="ボトムナビゲーション"] button')
+      .filter({ hasText: '分析' })
+      .first()
+      .click();
     await waitForUiSettled(page);
 
     // Verify 99時間59分 (worst-case 2-part duration width) also passes 360px single-line KPI audit!

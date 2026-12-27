@@ -206,5 +206,21 @@ describe('Phase 7: useAppStore volatile navigation & toast state', () => {
     expect(useAppStore.getState().toasts.some((t) => t.id === toastId)).toBe(true);
     store.dismissToast(toastId);
     expect(useAppStore.getState().toasts.some((t) => t.id === toastId)).toBe(false);
+
+    // Analytics -> ReviewHub one-shot theme filter handoff
+    store.openReviewWithFilter({
+      bookId: 'sample_kinetics_01',
+      conceptTags: ['反応速度式'],
+      autoSelectTabIfDueEmpty: true,
+    });
+    expect(useAppStore.getState().route).toEqual({ name: 'review' });
+    expect(useAppStore.getState().activeTab).toBe('review');
+    expect(useAppStore.getState().reviewFilterPreset).toMatchObject({
+      bookId: 'sample_kinetics_01',
+      conceptTags: ['反応速度式'],
+      autoSelectTabIfDueEmpty: true,
+    });
+    store.clearReviewFilterPreset();
+    expect(useAppStore.getState().reviewFilterPreset).toBeNull();
   });
 });

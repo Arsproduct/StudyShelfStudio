@@ -15,9 +15,9 @@ function formatJstBuildTime(date: Date): string {
   return `${y}-${m}-${d} ${hh}:${mm}`;
 }
 
-const appVersion = '3.3.0';
+const appVersion = '3.4.0';
 const buildTimeJst = formatJstBuildTime(new Date());
-const appVersionLabel = `v3.3 (${buildTimeJst})`;
+const appVersionLabel = `v3.4 (${buildTimeJst})`;
 
 export default defineConfig({
   base: basePath,

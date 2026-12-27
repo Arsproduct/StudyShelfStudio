@@ -39,6 +39,14 @@ import {
   scheduleAllRatings,
 } from '../src/domain/fsrs';
 import {
+  buildReviewThemeSummaries,
+  formatReviewThemesQuizTitle,
+  formatSelectedThemesSummary,
+  matchesSelectedThemes,
+  reconcileSelectedThemes,
+  shouldShowThemeSearch,
+} from '../src/domain/reviewThemeFilter';
+import {
   applyAssessmentResults,
   buildAssessmentCourses,
   computeFsrsRetentionRate,
@@ -1442,5 +1450,87 @@ describe('Step A: pageRef, buildAssessmentCourses, formatQuizHeaderTitle, ghost 
     // Sub-minute duration formatter quick check
     expect(formatStudyDuration(25_000)).toBe('25秒');
     expect(formatStudyDuration(25_000)).not.toBe('0分');
+  });
+});
+
+// ============================================================================
+// 6. Review Theme Multi-Select, Weakness Sorting & Book-Switch Reconciliation
+// ============================================================================
+
+describe('Review Theme Filter & Weakness Sorting (v3.4)', () => {
+  it('sorts themes strictly by lowest retention -> lowest accuracy tie-break -> unattempted last', () => {
+    const summaries = buildReviewThemeSummaries([
+      // Theme A: unattempted (2 questions) -> must be placed after all attempted themes
+      { conceptTag: '未演習テーマA', hasHistory: false, retrievability: 0, totalAttempts: 0, totalCorrect: 0 },
+      { conceptTag: '未演習テーマA', hasHistory: false, retrievability: 0, totalAttempts: 0, totalCorrect: 0 },
+      // Theme B: high retention (90%)
+      { conceptTag: '定着テーマB', hasHistory: true, retrievability: 0.9, totalAttempts: 4, totalCorrect: 4 },
+      // Theme C: retention 50%, accuracy 80%
+      { conceptTag: '同率テーマC', hasHistory: true, retrievability: 0.5, totalAttempts: 5, totalCorrect: 4 },
+      // Theme D: retention 50%, accuracy 40% -> must rank BEFORE Theme C!
+      { conceptTag: '同率テーマD', hasHistory: true, retrievability: 0.5, totalAttempts: 5, totalCorrect: 2 },
+      // Theme E: retention 0%, accuracy 0% -> weakest, must be first!
+      { conceptTag: '最弱テーマE', hasHistory: true, retrievability: 0, totalAttempts: 2, totalCorrect: 0 },
+      // Theme F: unattempted (1 question) -> after Theme A (2 questions)
+      { conceptTag: '未演習テーマF', hasHistory: false, retrievability: 0, totalAttempts: 0, totalCorrect: 0 },
+    ]);
+
+    expect(summaries.map((s) => s.tag)).toEqual([
+      '最弱テーマE',
+      '同率テーマD',
+      '同率テーマC',
+      '定着テーマB',
+      '未演習テーマA',
+      '未演習テーマF',
+    ]);
+    expect(summaries[0]).toMatchObject({
+      tag: '最弱テーマE',
+      totalQuestions: 1,
+      avgRetentionPct: 0,
+      accuracyPct: 0,
+    });
+    expect(summaries[4]).toMatchObject({
+      tag: '未演習テーマA',
+      totalQuestions: 2,
+      avgRetentionPct: null,
+      accuracyPct: null,
+    });
+  });
+
+  it('filters multi-theme selections using OR union semantics and empty = all', () => {
+    expect(matchesSelectedThemes('反応速度式', [])).toBe(true);
+    expect(matchesSelectedThemes('反応速度式', ['反応速度式', '平衡定数'])).toBe(true);
+    expect(matchesSelectedThemes('平衡定数', ['反応速度式', '平衡定数'])).toBe(true);
+    expect(matchesSelectedThemes('触媒作用', ['反応速度式', '平衡定数'])).toBe(false);
+  });
+
+  it('reconciles selected themes cleanly when switching books', () => {
+    const bookBThemes = [{ tag: '平衡定数' }, { tag: '酸塩基平衡' }];
+    // Drops non-existent '反応速度式' while preserving valid '平衡定数'
+    expect(
+      reconcileSelectedThemes(['反応速度式', '平衡定数', '平衡定数'], bookBThemes),
+    ).toEqual(['平衡定数']);
+
+    // Resets to empty ([], meaning all themes) when none exist in the new book
+    expect(reconcileSelectedThemes(['反応速度式', '触媒作用'], bookBThemes)).toEqual([]);
+  });
+
+  it('formats closed trigger summary, compact quiz titles, and >= 9 search bar boundary', () => {
+    expect(formatSelectedThemesSummary([], 12)).toBe('すべてのテーマ (12)');
+    expect(formatSelectedThemesSummary(['反応速度式'], 12)).toBe('反応速度式');
+    expect(formatSelectedThemesSummary(['反応速度式', '平衡定数', '触媒作用'], 12)).toBe(
+      '3テーマ選択中',
+    );
+
+    expect(formatReviewThemesQuizTitle([], '今日の復習', 5)).toBe('今日の復習（5問）');
+    expect(formatReviewThemesQuizTitle(['反応速度式'], '今日の復習', 3)).toBe('反応速度式（3問）');
+    expect(
+      formatReviewThemesQuizTitle(['反応速度式', '平衡定数', '触媒作用'], '今日の復習', 8),
+    ).toBe('テーマ復習 (3テーマ)');
+
+    expect(shouldShowThemeSearch(0)).toBe(false);
+    expect(shouldShowThemeSearch(8)).toBe(false);
+    expect(shouldShowThemeSearch(9)).toBe(true);
+    expect(shouldShowThemeSearch(40)).toBe(true);
   });
 });

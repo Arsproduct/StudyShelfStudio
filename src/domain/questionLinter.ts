@@ -7,6 +7,9 @@ import {
   type UnitV3,
 } from './schema';
 import { stripHtmlToPlainText } from './sanitize';
+import { needsPageRefNormalization, normalizePageRefValue } from './pageRef';
+
+export const MAX_CONCEPT_TAG_LENGTH = 16;
 
 export type LintSeverity = 'error' | 'warning' | 'info';
 
@@ -14,6 +17,10 @@ export type LintRuleId =
   | 'top_reference_mismatch'
   | 'difficulty_band_mismatch'
   | 'source_metrics_mismatch'
+  | 'page_ref_format'
+  | 'concept_tag_missing'
+  | 'concept_tag_too_long'
+  | 'concept_tag_proliferation'
   | 'external_reference'
   | 'choice_length_bias'
   | 'double_negation'
@@ -609,6 +616,18 @@ export function lintUnit(unit: UnitV3): LintReport {
   const issues: LintIssue[] = [];
   const seenQuestionIds = new Set<string>();
 
+  // 0. Check unit-level page_range format (auto-fixable)
+  if (needsPageRefNormalization(unit.unit.page_range)) {
+    const normalized = normalizePageRefValue(unit.unit.page_range);
+    issues.push({
+      ruleId: 'page_ref_format',
+      severity: 'warning',
+      field: 'unit.page_range',
+      message: `unit.page_range "${unit.unit.page_range}" に不要な接頭辞（p./pp.）や全角記号・接尾辞が含まれています。"${normalized}" へ正規化してください（自動修復可能）。`,
+      autoFixable: true,
+    });
+  }
+
   // 1. Check lecture cards for unclosed KaTeX & raw sub/sup overuse
   for (const card of unit.lecture_cards) {
     const cardTexts = [
@@ -646,6 +665,8 @@ export function lintUnit(unit: UnitV3): LintReport {
   }
 
   // 2. Check questions
+  const conceptTagCounts = new Map<string, number>();
+
   for (const q of unit.questions) {
     if (seenQuestionIds.has(q.question_id)) {
       issues.push({
@@ -657,6 +678,46 @@ export function lintUnit(unit: UnitV3): LintReport {
       });
     }
     seenQuestionIds.add(q.question_id);
+
+    // 2a-0. Page reference format check (auto-fixable)
+    if (needsPageRefNormalization(q.source_page)) {
+      const normalized = normalizePageRefValue(q.source_page);
+      issues.push({
+        ruleId: 'page_ref_format',
+        severity: 'warning',
+        questionId: q.question_id,
+        field: 'source_page',
+        message: `source_page "${q.source_page}" に不要な接頭辞（p./pp.）や全角記号・接尾辞が含まれています。"${normalized}" へ正規化してください（自動修復可能）。`,
+        autoFixable: true,
+      });
+    }
+
+    // 2a-1. Concept tag (UI: テーマ) presence & length checks
+    const trimmedTag = (q.concept_tag ?? '').trim();
+    if (trimmedTag.length === 0) {
+      issues.push({
+        ruleId: 'concept_tag_missing',
+        severity: 'warning',
+        questionId: q.question_id,
+        field: 'concept_tag',
+        message:
+          'concept_tag（UI表示：テーマ）が空です。1単元2〜5種類・16文字以内の簡潔なテーマ名を設定してください。',
+        autoFixable: false,
+      });
+    } else {
+      conceptTagCounts.set(trimmedTag, (conceptTagCounts.get(trimmedTag) ?? 0) + 1);
+      const tagLen = Array.from(trimmedTag).length;
+      if (tagLen > MAX_CONCEPT_TAG_LENGTH) {
+        issues.push({
+          ruleId: 'concept_tag_too_long',
+          severity: 'warning',
+          questionId: q.question_id,
+          field: 'concept_tag',
+          message: `concept_tag "${trimmedTag}" が ${tagLen} 文字と長すぎます（上限 ${MAX_CONCEPT_TAG_LENGTH} 文字・目安12文字以内の簡潔な名詞句にしてください）。`,
+          autoFixable: false,
+        });
+      }
+    }
 
     // 2a. Difficulty band mismatch (auto-fixable)
     const expectedBand = computeDifficultyBand(q.difficulty);
@@ -824,6 +885,37 @@ export function lintUnit(unit: UnitV3): LintReport {
     issues.push(...checkAnswerIntegrity(q));
   }
 
+  // 2i. Unit-level concept_tag proliferation check (1単元 2〜5種類・原則1タグ2問以上)
+  const totalQuestionCount = unit.questions.length;
+  if (totalQuestionCount >= 6 && conceptTagCounts.size > 0) {
+    const maxAllowedTags = totalQuestionCount >= 15 ? 6 : totalQuestionCount >= 10 ? 5 : 4;
+    const uniqueTagCount = conceptTagCounts.size;
+    const singletonCount = Array.from(conceptTagCounts.values()).filter((cnt) => cnt === 1).length;
+    const singletonRatio = singletonCount / uniqueTagCount;
+
+    const reasons: string[] = [];
+    if (uniqueTagCount > maxAllowedTags) {
+      reasons.push(
+        `ユニーク数 ${uniqueTagCount} 種が上限（${maxAllowedTags} 種）を超過しています`,
+      );
+    }
+    if (totalQuestionCount >= 8 && singletonRatio >= 0.6) {
+      reasons.push(
+        `1問のみの単発テーマが ${singletonCount}/${uniqueTagCount} 種（${Math.round(singletonRatio * 100)}%）と乱立しています`,
+      );
+    }
+
+    if (reasons.length > 0) {
+      issues.push({
+        ruleId: 'concept_tag_proliferation',
+        severity: 'warning',
+        field: 'questions.concept_tag',
+        message: `concept_tag（テーマ）が細分化されすぎています（${reasons.join(' / ')}）。1単元2〜5種類・原則1テーマ2問以上に集約してください。`,
+        autoFixable: false,
+      });
+    }
+  }
+
   // 3. Check source_metrics consistency (auto-fixable)
   const expectedMetrics = computeSourceMetrics(
     unit.lecture_cards,
@@ -943,7 +1035,31 @@ export function autoFixUnit(unit: UnitV3): AutoFixResult {
   const fixedUnit: UnitV3 = structuredClone(unit);
   const appliedFixes: AutoFixAction[] = [];
 
+  // Fix unit.page_range format
+  if (needsPageRefNormalization(fixedUnit.unit.page_range)) {
+    const prev = fixedUnit.unit.page_range ?? '';
+    const next = normalizePageRefValue(prev);
+    fixedUnit.unit.page_range = next;
+    appliedFixes.push({
+      ruleId: 'page_ref_format',
+      target: 'unit.page_range',
+      description: `unit.page_range を "${prev}" → "${next}" へ正規化`,
+    });
+  }
+
   for (const q of fixedUnit.questions) {
+    // Fix source_page format
+    if (needsPageRefNormalization(q.source_page)) {
+      const prev = String(q.source_page ?? '');
+      const next = normalizePageRefValue(prev);
+      q.source_page = next;
+      appliedFixes.push({
+        ruleId: 'page_ref_format',
+        target: `${q.question_id}.source_page`,
+        description: `${q.question_id}: source_page を "${prev}" → "${next}" へ正規化`,
+      });
+    }
+
     // Fix difficulty_band
     const expectedBand = computeDifficultyBand(q.difficulty);
     if (q.difficulty_band !== expectedBand) {

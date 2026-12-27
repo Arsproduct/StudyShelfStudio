@@ -348,3 +348,33 @@ export function computeUnitMastery(params: {
     hasCrown: stage === 'mastered',
   };
 }
+
+// ============================================================================
+// Study Duration Formatting (Sub-Minute Support)
+// ============================================================================
+
+/**
+ * Formats accumulated study time (in milliseconds) into a clear Japanese duration string.
+ * - <= 0 ms: "0分"
+ * - 1 ms .. < 60 s: "<N>秒" (never misreports active sub-minute study as "0分")
+ * - 1 min .. < 60 min: "<M>分"
+ * - >= 60 min: "<H>時間<M>分" (or "<H>時間" when exact hour)
+ */
+export function formatStudyDuration(durationMs: number): string {
+  if (!Number.isFinite(durationMs) || durationMs <= 0) return '0分';
+
+  if (durationMs < 60_000) {
+    const seconds = Math.max(1, Math.round(durationMs / 1000));
+    if (seconds >= 60) return '1分';
+    return `${seconds}秒`;
+  }
+
+  const totalMinutes = Math.round(durationMs / 60_000);
+  if (totalMinutes < 60) {
+    return `${totalMinutes}分`;
+  }
+
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes > 0 ? `${hours}時間${minutes}分` : `${hours}時間`;
+}

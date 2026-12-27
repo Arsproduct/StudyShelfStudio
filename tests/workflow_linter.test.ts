@@ -604,7 +604,7 @@ describe('Phase 6.4: skillBuilder (v3.0.0 Prompt & JSON Schema Generation)', () 
     expect(out.skillPrompt).toContain('cloze_terms');
     expect(out.skillPrompt).toContain('micro_check');
 
-    // All bad-question prohibition rules
+    // All bad-question prohibition rules & new Step A standards
     expect(out.skillPrompt).toContain('専門知識不要で解ける問題');
     expect(out.skillPrompt).toContain('講義丸暗記マッチ');
     expect(out.skillPrompt).toContain('前提条件欠落');
@@ -614,6 +614,11 @@ describe('Phase 6.4: skillBuilder (v3.0.0 Prompt & JSON Schema Generation)', () 
     expect(out.skillPrompt).toContain('上表');
     expect(out.skillPrompt).toContain('下図');
     expect(out.skillPrompt).toContain('下表');
+    expect(out.skillPrompt).toContain('覚え方のコツ');
+    expect(out.skillPrompt).toContain('絶対難易度ルーブリック');
+    expect(out.skillPrompt).toContain('単元内均等配分ノルマの廃止');
+    expect(out.skillPrompt).toContain('上限16文字');
+    expect(out.skillPrompt).toContain('ページ表記規約');
 
     // Valid schema_v3.json
     const parsedSchema = JSON.parse(out.schemaJson) as Record<string, unknown>;
@@ -937,6 +942,141 @@ describe('Phase 6.5: scripts/validate_unit.mjs CLI Subprocess Verification', () 
     expect(report.migratedFromV2).toBe(true);
     expect(report.schemaVersion).toBe('2.0.0');
     expect(report.score).toBe(100);
+  });
+
+  it('validates new page_ref_format (--fix auto-repair), concept_tag rules, sampleBook 100/100 PASS, and skewed absolute difficulty units via CLI', () => {
+    // 1. All built-in sampleBook units must remain 100/100 PASS under the new linter rules
+    for (const sampleUnit of createSampleBookUnits()) {
+      const rep = lintUnit(sampleUnit);
+      expect(rep.errorCount).toBe(0);
+      expect(rep.warningCount).toBe(0);
+      expect(rep.score).toBe(100);
+    }
+
+    // 2. page_ref_format detection -> CLI --fix auto-repair -> 100/100 PASS
+    const tmpDir = createTempDir('studyshelf-cli-newrules-');
+    const pageUnit = buildCleanBaseUnit();
+    pageUnit.unit.page_range = 'p.12-20';
+    pageUnit.questions[0]!.source_page = 'pp. 12';
+    pageUnit.questions[1]!.source_page = '１５ページ';
+    pageUnit.questions[2]!.source_page = 'p.p.14';
+
+    const pageFile = path.join(tmpDir, 'page_ref_unit.json');
+    fs.writeFileSync(pageFile, JSON.stringify(pageUnit, null, 2), 'utf8');
+
+    const beforePageRes = runCli([pageFile, '--json']);
+    expect(beforePageRes.status).not.toBe(0);
+    const beforePageReport = JSON.parse(beforePageRes.stdout) as {
+      ok: boolean;
+      issues: Array<{ ruleId: string; autoFixable: boolean }>;
+    };
+    const pageIssues = beforePageReport.issues.filter((i) => i.ruleId === 'page_ref_format');
+    expect(pageIssues).toHaveLength(4);
+    expect(pageIssues.every((i) => i.autoFixable)).toBe(true);
+
+    const fixedPageRes = runCli([pageFile, '--fix', '--json']);
+    expect(fixedPageRes.stderr).toBe('');
+    expect(fixedPageRes.status).toBe(0);
+    const fixedPageReport = JSON.parse(fixedPageRes.stdout) as {
+      ok: boolean;
+      score: number;
+      issues: unknown[];
+    };
+    expect(fixedPageReport.ok).toBe(true);
+    expect(fixedPageReport.score).toBe(100);
+    expect(fixedPageReport.issues).toHaveLength(0);
+
+    const savedPageUnit = JSON.parse(fs.readFileSync(pageFile, 'utf8')) as UnitV3;
+    expect(savedPageUnit.unit.page_range).toBe('12-20');
+    expect(savedPageUnit.questions[0]!.source_page).toBe('12');
+    expect(savedPageUnit.questions[1]!.source_page).toBe('15');
+    expect(savedPageUnit.questions[2]!.source_page).toBe('14');
+
+    // 3. concept_tag_missing, concept_tag_too_long (16 OK vs 17 warn), concept_tag_proliferation
+    const tagUnit = buildCleanBaseUnit();
+    // 16 chars -> OK; 17 chars -> warn; empty -> missing
+    tagUnit.questions[0]!.concept_tag = 'あいうえおかきくけこさしすせそた'; // exactly 16 chars (OK)
+    tagUnit.questions[1]!.concept_tag = 'あいうえおかきくけこさしすせそたち'; // 17 chars (too_long)
+    tagUnit.questions[2]!.concept_tag = '   '; // missing
+    // Add distinct tags across remaining questions so unique count > 4 for 7 questions -> proliferation
+    tagUnit.questions[3]!.concept_tag = 'テーマA';
+    tagUnit.questions[4]!.concept_tag = 'テーマB';
+    tagUnit.questions[5]!.concept_tag = 'テーマC';
+    tagUnit.questions[6]!.concept_tag = 'テーマD';
+
+    const tagReport = lintUnit(tagUnit);
+    const tagRuleIds = tagReport.issues.map((i) => i.ruleId);
+    expect(tagRuleIds).toContain('concept_tag_missing');
+    expect(tagRuleIds).toContain('concept_tag_too_long');
+    expect(tagRuleIds).toContain('concept_tag_proliferation');
+    // Confirm 16-char question was NOT flagged as too_long
+    expect(
+      tagReport.issues.some(
+        (i) => i.ruleId === 'concept_tag_too_long' && i.questionId === tagUnit.questions[0]!.question_id,
+      ),
+    ).toBe(false);
+    expect(
+      tagReport.issues.some(
+        (i) => i.ruleId === 'concept_tag_too_long' && i.questionId === tagUnit.questions[1]!.question_id,
+      ),
+    ).toBe(true);
+
+    // 4. Singleton proliferation check on an 8-question unit (4 tags: [5, 1, 1, 1] -> 75% singletons >= 60%)
+    const singletonUnit = buildCleanBaseUnit();
+    const extraQ = structuredClone(singletonUnit.questions[0]!);
+    extraQ.question_id = 'sample-u01-q08';
+    singletonUnit.questions.push(extraQ);
+    const singletonTags = ['共通テーマ', '共通テーマ', '共通テーマ', '共通テーマ', '共通テーマ', '単発1', '単発2', '単発3'];
+    singletonUnit.questions.forEach((q, idx) => {
+      q.concept_tag = singletonTags[idx]!;
+    });
+    singletonUnit.source_metrics = computeSourceMetrics(
+      singletonUnit.lecture_cards,
+      singletonUnit.questions,
+      singletonUnit.source_metrics,
+    );
+    expect(
+      lintUnit(singletonUnit).issues.some((i) => i.ruleId === 'concept_tag_proliferation'),
+    ).toBe(true);
+
+    // 5. Skewed absolute-difficulty units (intro Lv.15..55 & advanced Lv.45..95) pass CLI 100/100
+    const introUnit = buildCleanBaseUnit();
+    const introDiffs = [15, 22, 28, 34, 42, 48, 55];
+    introUnit.questions.forEach((q, idx) => {
+      const d = introDiffs[idx]!;
+      q.difficulty = d;
+      q.difficulty_band = d <= 39 ? 'basic' : 'standard';
+    });
+    introUnit.source_metrics = computeSourceMetrics(
+      introUnit.lecture_cards,
+      introUnit.questions,
+      introUnit.source_metrics,
+    );
+    expect(introUnit.source_metrics.difficulty_summary.bands.advanced).toBe(0);
+    const introFile = path.join(tmpDir, 'intro_skewed.json');
+    fs.writeFileSync(introFile, JSON.stringify(introUnit, null, 2), 'utf8');
+    const introCliRes = runCli([introFile, '--require-audit', '--json']);
+    expect(introCliRes.status).toBe(0);
+    expect((JSON.parse(introCliRes.stdout) as { score: number }).score).toBe(100);
+
+    const advUnit = buildCleanBaseUnit();
+    const advDiffs = [45, 56, 68, 74, 82, 88, 95];
+    advUnit.questions.forEach((q, idx) => {
+      const d = advDiffs[idx]!;
+      q.difficulty = d;
+      q.difficulty_band = d <= 70 ? 'standard' : 'advanced';
+    });
+    advUnit.source_metrics = computeSourceMetrics(
+      advUnit.lecture_cards,
+      advUnit.questions,
+      advUnit.source_metrics,
+    );
+    expect(advUnit.source_metrics.difficulty_summary.bands.basic).toBe(0);
+    const advFile = path.join(tmpDir, 'advanced_skewed.json');
+    fs.writeFileSync(advFile, JSON.stringify(advUnit, null, 2), 'utf8');
+    const advCliRes = runCli([advFile, '--require-audit', '--json']);
+    expect(advCliRes.status).toBe(0);
+    expect((JSON.parse(advCliRes.stdout) as { score: number }).score).toBe(100);
   });
 });
 

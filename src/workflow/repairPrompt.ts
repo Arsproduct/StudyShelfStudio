@@ -156,7 +156,13 @@ export function generateRepairPrompt(
     '5. KaTeX 数式（`$...$` / `$$...$$`）は必ず対で閉じ、JSON文字列内では `\\\\text{...}`, `\\\\Delta`, `\\\\frac{...}{...}` のようにバックスラッシュを二重エスケープしてください。',
   );
   lines.push(
-    '6. `difficulty_band` は `0〜39: "basic"`, `40〜70: "standard"`, `71〜100: "advanced"` に厳密一致させてください。',
+    '6. `difficulty`（1〜100）は単元内の相対評価ではなく書籍共通の絶対難易度基準で設定し、`difficulty_band` を `0〜39: "basic"`, `40〜70: "standard"`, `71〜100: "advanced"` に厳密一致させてください。',
+  );
+  lines.push(
+    '7. `concept_tag`（UI表示：テーマ）は16文字以内の簡潔な名詞句とし、1単元あたり2〜5種類・原則1テーマ2問以上に集約してください。',
+  );
+  lines.push(
+    '8. `source_page` には `p.` や `ページ` を付けず、半角数字・範囲のみ（例 `"12"`, `"12-14"`）を記載してください。',
   );
   lines.push('');
 

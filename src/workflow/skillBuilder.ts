@@ -594,8 +594,8 @@ function buildModeSection(mode: GenerationMode, bookId: string): string {
       '## 2. 生成モード：標準1発モード（Standard Single-Shot）',
       '- 1回の応答で **完全な v3.0.0 単元JSON を1つだけ**（途中で切らさず最後まで）出力してください。',
       '- 分量目安：',
-      '  - `lecture_cards`: **5〜8枚**（導入→核心原理→比較整理→応用/注意点の流れ。全カードに `<mark>` 伏せ字＋`cloze_terms`、主要カードに `micro_check` を付与）',
-      '  - `questions`: **10〜12問**（`basic` 3〜4問 / `standard` 4〜5問 / `advanced` 3〜4問。全7出題形式のうち最低4形式以上＋図表付き問題を2問以上含める）',
+      '  - `lecture_cards`: **5〜8枚**（導入→核心原理→比較整理→応用/注意点の流れ。全カードに `<mark>` 伏せ字＋`cloze_terms`、主要カードに `micro_check` と `memory_hook`（覚え方のコツ）を付与）',
+      '  - `questions`: **10〜12問**（全7出題形式のうち最低4形式以上＋図表付き問題を2問以上含める。難易度は単元内均等配分を強制せず、下記「書籍共通5段階絶対難易度ルーブリック」で内容に即して採点）',
       `- ID命名規則：\`card_id\` は \`${bookId}-u01-lc01\` 形式、\`question_id\` は \`${bookId}-u01-q01\` 形式で単元内重複ゼロにしてください。`,
     ].join('\n');
   }
@@ -606,15 +606,15 @@ function buildModeSection(mode: GenerationMode, bookId: string): string {
     '',
     '### Part 1：講義パート（正のメタデータ＋講義カード8〜12枚）',
     '- 完全な `schema_version: "3.0.0"`, `book`, `part`, `chapter`, `unit`, `source_metrics` を出力する。',
-    '- `lecture_cards` に **8〜12枚** の濃密な講義カード（`<mark>` 伏せ字・`cloze_terms`・`comparison_table`・統一4種 `stimulus`・`micro_check`）を格納し、`questions` は空配列 `[]` とする。',
+    '- `lecture_cards` に **8〜12枚** の濃密な講義カード（`<mark>` 伏せ字・`cloze_terms`・`comparison_table`・統一4種 `stimulus`・`memory_hook`（覚え方のコツ）・`micro_check`）を格納し、`questions` は空配列 `[]` とする。',
     '',
-    '### Part 2：基礎〜標準演習パート（`difficulty`: 0〜70）',
+    '### Part 2：前半演習パート（基礎・理解・適用中心）',
     '- Part 1 と **同一の `unit.unit_id`** を維持し、`lecture_cards` は `[]`（または省略）とする。',
-    `- \`questions\` に **8〜10問** の基礎〜標準問題（\`basic\`: 0〜39、\`standard\`: 40〜70）を出力する。\`question_id\` は \`${bookId}-u01-q01\`〜\`q10\` のように連番にする。`,
+    `- \`questions\` に **8〜10問** の概念理解・原理適用中心の問題を出力する（\`difficulty\` は書籍共通の絶対難易度ルーブリックで採点し、単元内均等配分は不要）。\`question_id\` は \`${bookId}-u01-q01\`〜\`q10\` のように連番にする。`,
     '',
-    '### Part 3：応用・図表演習パート（`difficulty`: 71〜100＋図表・記述想起）',
+    '### Part 3：後半演習パート（比較・図表・統合・記述想起中心）',
     '- Part 1 と **同一の `unit.unit_id`** を維持し、`lecture_cards` は `[]`（または省略）とする。',
-    `- \`questions\` に **6〜8問** の応用・分析問題（\`advanced\`: 71〜100 中心。\`xy_plot\` / \`bar\` / \`table\` / \`svg\` 図表問題や \`short_recall\` を積極活用）を出力する。`,
+    `- \`questions\` に **6〜8問** の比較・図表読解・複合推論問題（\`xy_plot\` / \`bar\` / \`table\` / \`svg\` 図表問題や \`short_recall\` を積極活用。難易度は書籍共通の絶対ルーブリックで採点）を出力する。`,
     `- \`question_id\` は Part 2 と重複しない連番（例：\`${bookId}-u01-q11\`〜\`q18\`）にすること。`,
   ].join('\n');
 }
@@ -660,11 +660,17 @@ ${buildModeSection(input.mode, bookMeta.book_id)}
 
 ---
 
-## 4. 確定仕様：難易度帯（\`difficulty_band\`）と全7出題形式
-- **\`difficulty\`（0〜100）と \`difficulty_band\` の厳密対応**:
-  - \`0〜39\` → \`"basic"\`（基礎概念・定義の正確な理解）
-  - \`40〜70\` → \`"standard"\`（因果関係・比較・図表読解・標準適用）
-  - \`71〜100\` → \`"advanced"\`（条件変化の予測・複数概念の統合・数式/定量分析）
+## 4. 確定仕様：書籍共通「絶対難易度ルーブリック（1〜100）」と全7出題形式
+- **単元内均等配分ノルマの廃止**: 導入章が Lv.15〜55 中心、専門章が Lv.45〜95 中心になることは正当な分布です。単元内で無理に均等配分せず、**書籍全体で共通の絶対基準**で \`difficulty\`（1〜100）を採点してください（2単元目以降は既存単元のアンカー問題と比較）。
+  - \`Lv.1〜30\`: 単一定義・基本概念（最小の前提知識・1ステップ判断）
+  - \`Lv.31〜50\`: 単一原理の直接適用（公式・法則の直接適用・1〜2ステップ推論）
+  - \`Lv.51〜70\`: 複数条件比較・図表読解・例外区別
+  - \`Lv.71〜85\`: 複数概念統合・条件変化予測・定量推論
+  - \`Lv.86〜100\`: 章横断の複合系・診断・高度反例
+- **\`difficulty\`（0〜100）と \`difficulty_band\` の厳密対応**（機械整合ラベル）:
+  - \`0〜39\` → \`"basic"\`
+  - \`40〜70\` → \`"standard"\`
+  - \`71〜100\` → \`"advanced"\`
 - **対応する全7出題形式（\`type\`）**:
   1. \`single_choice\`: \`payload: { choices: [{ id, text_html }] }\`, \`answer: "A"\`
   2. \`multi_select\`: \`payload: { select_count: 2, choices: [...] }\`, \`answer: ["A", "C"]\`
@@ -676,8 +682,9 @@ ${buildModeSection(input.mode, bookMeta.book_id)}
 
 ---
 
-## 5. 能動講義カード規約：伏せ字（\`<mark>\` / \`cloze_terms\`）＆ \`micro_check\`
+## 5. 能動講義カード規約：伏せ字（\`<mark>\` / \`cloze_terms\`）・覚え方のコツ・\`micro_check\`
 - \`body_html\` 内の暗記すべき核心語句を \`<mark>語句</mark>\` で囲み、同じ語句を \`cloze_terms\` 配列にも列挙する（例：\`"body_html": "<p>反応速度は <mark>活性化エネルギー</mark> に依存する。</p>"\`, \`"cloze_terms": ["活性化エネルギー"]\`）。
+- 記憶を定着させる一言ヒントを \`memory_hook\`（UI表示：覚え方のコツ）へ簡潔に記述する。
 - カード末尾に1タップ確認の \`micro_check\` を付与する：
 \`\`\`json
 "micro_check": {
@@ -784,6 +791,8 @@ UIでは **常に \`prompt_html\` が上、\`stimulus\` がその下に描画** 
 7. **二重否定・曖昧表現の禁止**: 「誤っているとは言えない」「適切でないものではない」等の二重否定を使わない。
 8. **解説3要素の必須充実**: 全問題に \`explanation.core\`（結論と核心根拠）・\`explanation.distractor_analysis\`（誤答の反証）・\`explanation.takeaway\`（類題で使える判断軸）をすべて具体的に記述する。
 9. **\`source_metrics\` の厳密一致**: \`total_cards\`, \`total_questions\`, \`difficulty_summary\`, \`type_distribution\` を実際の配列と完全一致させる。
+10. **概念タグ（\`concept_tag\` / UI表示：テーマ）の粒度規約**: 1単元あたり原則 **2〜5種類以内**（15問以上の大型単元でも最大6種類）・**原則1テーマ2問以上**・**12文字以内目安（上限16文字）** の簡潔な名詞句とし、\`source_metrics.key_concepts\` と表記を一致させる（1問1タグの乱立・17文字以上の長文タグ禁止）。
+11. **ページ表記規約（\`unit.page_range\` / \`source_page\`）**: \`p.\` / \`pp.\` / \`ページ\` / \`頁\` や全角記号・波ダッシュ（\`〜\`）を付けず、半角数字と半角ハイフンのみ（例：\`"12-20"\`, \`"15"\`）で記載する（UI側が単一の \`p.\` を自動付与するため）。
 
 ---
 

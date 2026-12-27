@@ -18,6 +18,8 @@ import {
   isHapticsSupported,
 } from '../src/platform/haptics';
 import {
+  formatStudyDuration,
+  formatTtsRate,
   getTtsState,
   isTtsSupported,
   normalizeTtsRate,
@@ -82,8 +84,26 @@ describe('Phase 7: Platform layer safety in headless / Node environments', () =>
     expect(normalizeTtsRate(1.3)).toBe(1.25);
     expect(normalizeTtsRate(0.5)).toBe(0.8);
     expect(normalizeTtsRate(2.0)).toBe(1.75);
+    expect(formatTtsRate(0.8)).toBe('0.8x');
+    expect(formatTtsRate(1)).toBe('1.0x');
+    expect(formatTtsRate(1.0)).toBe('1.0x');
+    expect(formatTtsRate(1.02)).toBe('1.0x');
+    expect(formatTtsRate(1.25)).toBe('1.25x');
+    expect(formatTtsRate(1.5)).toBe('1.5x');
+    expect(formatTtsRate(1.75)).toBe('1.75x');
     expect(setTtsRate(1.5)).toBe(1.5);
     expect(getTtsState().rate).toBe(1.5);
+
+    // Sub-minute study duration formatter
+    expect(formatStudyDuration(0)).toBe('0分');
+    expect(formatStudyDuration(-1000)).toBe('0分');
+    expect(formatStudyDuration(500)).toBe('1秒');
+    expect(formatStudyDuration(25_000)).toBe('25秒');
+    expect(formatStudyDuration(25_000)).not.toBe('0分');
+    expect(formatStudyDuration(59_400)).toBe('59秒');
+    expect(formatStudyDuration(60_000)).toBe('1分');
+    expect(formatStudyDuration(3_600_000)).toBe('1時間');
+    expect(formatStudyDuration(5_400_000)).toBe('1時間30分');
 
     const cleaned = prepareTtsText(
       '<p><mark>アレニウスの式</mark> $k = A\\exp(-\\frac{E_a}{RT})$ により $\\Delta G^\\circ$ を求める。</p>',

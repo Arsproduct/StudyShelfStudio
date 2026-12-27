@@ -27,8 +27,10 @@ import {
   FSRS_STATE,
   MS_PER_DAY,
   buildReviewQueue,
+  collectActiveQuestionIds,
   computeRetrievability,
   createNewReviewCard,
+  filterActiveReviewCards,
   formatIntervalLabel,
   getCardRetrievability,
   reviewCard,
@@ -36,18 +38,27 @@ import {
 } from '../src/domain/fsrs';
 import {
   applyAssessmentResults,
+  buildAssessmentCourses,
   createInitialBookScore,
   evaluateBookRank,
+  formatQuizHeaderTitle,
   getTierIndex,
   recordPracticeAnswer,
+  resolveAssessmentCount,
   selectNextCatQuestion,
 } from '../src/domain/ranking';
+import {
+  formatPageReference,
+  needsPageRefNormalization,
+  normalizePageRefValue,
+} from '../src/domain/pageRef';
 import {
   MAX_STREAK_FREEZES,
   calculateAnswerXp,
   computeUnitMastery,
   evaluateDailyRing,
   evaluateStreak,
+  formatStudyDuration,
   getLevelFromXp,
 } from '../src/domain/gamification';
 
@@ -601,7 +612,7 @@ describe('Two-Axis Ranking & Gamification', () => {
         totalCorrect: 4,
       }));
 
-    // Stage 0: Unranked
+    // Stage 0: Unranked (must show 0/1 met, never fake "0% / 0%" met items)
     const unranked = evaluateBookRank(createInitialBookScore('b1', now), {
       totalBookQuestions: totalQ,
       reviewCards: [],
@@ -609,7 +620,12 @@ describe('Two-Axis Ranking & Gamification', () => {
     });
     expect(unranked.currentTier).toBe('Unranked');
     expect(unranked.nextTier).toBe('Bronze');
-    expect(unranked.checklist).toHaveLength(3);
+    expect(unranked.checklist).toHaveLength(1);
+    expect(unranked.checklist.filter((c) => c.met)).toHaveLength(0);
+    expect(unranked.checklist[0]!.progress).toBe(0);
+    expect(unranked.checklist[0]!.displayTarget).not.toBe('0%');
+    expect(unranked.checklist[0]!.displayCurrent).toBe('0問');
+    expect(unranked.checklist[0]!.displayTarget).toBe('1問');
 
     // Stage 2: Silver (score>=250, coverage>=20%, retention>=15%)
     const silverEval = evaluateBookRank(
@@ -1060,5 +1076,253 @@ describe('Question Linter, Auto-Fix, and Pure-TS Sanitizer', () => {
     expect(cleanSvg.toLowerCase()).not.toContain('onload');
     expect(cleanSvg.toLowerCase()).not.toContain('onclick');
     expect(cleanSvg.toLowerCase()).not.toContain('foreignobject');
+  });
+});
+
+// ============================================================================
+// 5. Redesign Step A: Page Ref, Dynamic CAT Courses, Ghost Card Filter & Absolute Difficulty
+// ============================================================================
+
+describe('Step A: pageRef, buildAssessmentCourses, formatQuizHeaderTitle, ghost card filtering & absolute difficulty', () => {
+  it('normalizes and formats all page reference variants without double "p.p." prefixes', () => {
+    const cases: Array<{
+      raw: string | number | null | undefined;
+      normalized: string;
+      formatted: string | null;
+      needsFix: boolean;
+    }> = [
+      { raw: 'p.1-6', normalized: '1-6', formatted: 'p.1-6', needsFix: true },
+      { raw: 'pp. 1-6', normalized: '1-6', formatted: 'p.1-6', needsFix: true },
+      { raw: 'P.12', normalized: '12', formatted: 'p.12', needsFix: true },
+      { raw: 'p.p.12-20', normalized: '12-20', formatted: 'p.12-20', needsFix: true },
+      { raw: 'p. p. 12-20', normalized: '12-20', formatted: 'p.12-20', needsFix: true },
+      { raw: '１２〜２０ページ', normalized: '12-20', formatted: 'p.12-20', needsFix: true },
+      { raw: '12頁', normalized: '12', formatted: 'p.12', needsFix: true },
+      { raw: '12-20', normalized: '12-20', formatted: 'p.12-20', needsFix: false },
+      { raw: '付録A', normalized: '付録A', formatted: '付録A', needsFix: false },
+      { raw: 'iii-v', normalized: 'iii-v', formatted: 'p.iii-v', needsFix: false },
+      { raw: 15, normalized: '15', formatted: 'p.15', needsFix: false },
+      { raw: '', normalized: '', formatted: null, needsFix: false },
+      { raw: '   ', normalized: '', formatted: null, needsFix: false },
+      { raw: null, normalized: '', formatted: null, needsFix: false },
+      { raw: undefined, normalized: '', formatted: null, needsFix: false },
+    ];
+
+    for (const c of cases) {
+      expect(normalizePageRefValue(c.raw)).toBe(c.normalized);
+      const formatted = formatPageReference(c.raw);
+      expect(formatted).toBe(c.formatted);
+      if (formatted) {
+        expect(formatted).not.toMatch(/p\.\s*p/i);
+      }
+      expect(needsPageRefNormalization(c.raw)).toBe(c.needsFix);
+    }
+  });
+
+  it('builds dynamically optimized assessment courses across all question count boundaries', () => {
+    const boundaries = [0, 1, 5, 9, 10, 11, 12, 19, 20, 25, 29, 30, 50];
+
+    for (const n of boundaries) {
+      const plan = buildAssessmentCourses(n);
+      expect(plan.totalQuestions).toBe(n);
+
+      // No label may ever contain "最大"
+      for (const course of plan.courses) {
+        expect(course.label).not.toContain('最大');
+        expect(course.count).toBeGreaterThanOrEqual(1);
+        expect(course.count).toBeLessThanOrEqual(n);
+        expect(course.count).toBeLessThanOrEqual(30);
+      }
+
+      // No duplicate course counts
+      const uniqueCounts = new Set(plan.courses.map((c) => c.count));
+      expect(uniqueCounts.size).toBe(plan.courses.length);
+
+      if (n === 0) {
+        expect(plan.canStart).toBe(false);
+        expect(plan.showSelector).toBe(false);
+        expect(plan.courses).toHaveLength(0);
+        expect(plan.defaultCount).toBe(0);
+        expect(resolveAssessmentCount(0, 10)).toBe(0);
+      } else {
+        expect(plan.canStart).toBe(true);
+        expect(plan.courses.some((c) => c.count === plan.defaultCount)).toBe(true);
+        expect(resolveAssessmentCount(n, 999)).toBe(plan.defaultCount);
+      }
+    }
+
+    // Spot-check key boundary shapes
+    expect(buildAssessmentCourses(5).showSelector).toBe(false);
+    expect(buildAssessmentCourses(5).isSmallPool).toBe(true);
+    expect(buildAssessmentCourses(5).courses.map((c) => c.label)).toEqual(['全5問']);
+
+    expect(buildAssessmentCourses(10).showSelector).toBe(false);
+    expect(buildAssessmentCourses(10).isSmallPool).toBe(false);
+    expect(buildAssessmentCourses(10).courses.map((c) => c.label)).toEqual(['全10問']);
+
+    expect(buildAssessmentCourses(12).showSelector).toBe(true);
+    expect(buildAssessmentCourses(12).courses.map((c) => c.label)).toEqual(['10問', '全12問']);
+
+    expect(buildAssessmentCourses(20).courses.map((c) => c.label)).toEqual(['10問', '全20問']);
+    expect(buildAssessmentCourses(25).courses.map((c) => c.label)).toEqual(['10問', '20問', '全25問']);
+    expect(buildAssessmentCourses(30).courses.map((c) => c.label)).toEqual(['10問', '20問', '30問']);
+    expect(buildAssessmentCourses(50).courses.map((c) => c.label)).toEqual(['10問', '20問', '30問']);
+    expect(resolveAssessmentCount(25, 25)).toBe(25);
+    expect(resolveAssessmentCount(12, 20)).toBe(10);
+  });
+
+  it('prevents bookShortTitle duplication in formatQuizHeaderTitle', () => {
+    expect(formatQuizHeaderTitle('反応速度論', '実力判定（10問）')).toBe(
+      '反応速度論 · 実力判定（10問）',
+    );
+    expect(formatQuizHeaderTitle('反応速度論', '反応速度論 実力判定（10問）')).toBe(
+      '反応速度論 実力判定（10問）',
+    );
+    expect(formatQuizHeaderTitle('反応速度論', '単問復習 · 反応速度論')).toBe(
+      '単問復習 · 反応速度論',
+    );
+    expect(formatQuizHeaderTitle('反応速度論', '弱点集中：反応速度論 弱点')).toBe(
+      '弱点集中：反応速度論 弱点',
+    );
+    expect(formatQuizHeaderTitle('反応速度論', '反応速度論')).toBe('反応速度論');
+    expect(formatQuizHeaderTitle('', '今日の復習')).toBe('今日の復習');
+    expect(formatQuizHeaderTitle('反応速度論', '')).toBe('反応速度論');
+  });
+
+  it('filters out ghost review cards belonging to soft-deleted books or units', () => {
+    const now = Date.UTC(2026, 11, 27, 9, 0, 0);
+    const baseUnit = migrateUnitV2ToV3(buildSampleV2Unit());
+
+    const activeUnitData = structuredClone(baseUnit);
+    activeUnitData.book.book_id = 'book_active';
+    activeUnitData.unit.unit_id = 'u_active';
+    activeUnitData.questions = [
+      { ...activeUnitData.questions[0]!, question_id: 'q_active_1' },
+    ];
+
+    const deletedBookUnitData = structuredClone(baseUnit);
+    deletedBookUnitData.book.book_id = 'book_deleted';
+    deletedBookUnitData.unit.unit_id = 'u_deleted_book';
+    deletedBookUnitData.questions = [
+      { ...deletedBookUnitData.questions[0]!, question_id: 'q_ghost_book' },
+    ];
+
+    const deletedUnitData = structuredClone(baseUnit);
+    deletedUnitData.book.book_id = 'book_active';
+    deletedUnitData.unit.unit_id = 'u_deleted';
+    deletedUnitData.questions = [
+      { ...deletedUnitData.questions[0]!, question_id: 'q_ghost_unit' },
+    ];
+
+    const books = [
+      { bookId: 'book_active', deletedAt: null },
+      { bookId: 'book_deleted', deletedAt: now - 1000 }, // soft-deleted!
+    ];
+    const units = [
+      { bookId: 'book_active', deletedAt: null, data: activeUnitData },
+      { bookId: 'book_deleted', deletedAt: null, data: deletedBookUnitData },
+      { bookId: 'book_active', deletedAt: now - 500, data: deletedUnitData }, // soft-deleted!
+    ];
+
+    const activeQIds = collectActiveQuestionIds(books, units);
+    expect(Array.from(activeQIds)).toEqual(['q_active_1']);
+
+    const makeDueCard = (qid: string, bookId: string, unitId: string): ReviewCard => ({
+      questionId: qid,
+      bookId,
+      unitId,
+      state: FSRS_STATE.Review,
+      stability: 5,
+      difficulty: 5,
+      elapsedDays: 6,
+      scheduledDays: 5,
+      reps: 2,
+      lapses: 0,
+      due: now - MS_PER_DAY,
+      lastReviewedAt: now - 6 * MS_PER_DAY,
+      totalAttempts: 2,
+      totalCorrect: 2,
+    });
+
+    const allCards = [
+      makeDueCard('q_active_1', 'book_active', 'u_active'),
+      makeDueCard('q_ghost_book', 'book_deleted', 'u_deleted_book'),
+      makeDueCard('q_ghost_unit', 'book_active', 'u_deleted'),
+    ];
+
+    const activeCards = filterActiveReviewCards(allCards, activeQIds);
+    expect(activeCards.map((c) => c.questionId)).toEqual(['q_active_1']);
+
+    // When all books are soft-deleted, review queue becomes strictly 0
+    const allDeletedQIds = collectActiveQuestionIds(
+      books.map((b) => ({ ...b, deletedAt: now })),
+      units,
+    );
+    const filteredAfterDeleteAll = filterActiveReviewCards(allCards, allDeletedQIds);
+    expect(buildReviewQueue(filteredAfterDeleteAll, now, { limit: 10 })).toHaveLength(0);
+  });
+
+  it('permits skewed absolute difficulty distributions (intro Lv.15..55 & advanced Lv.45..95) at 100/100 PASS', () => {
+    const base = migrateUnitV2ToV3(buildSampleV2Unit());
+
+    const makeSkewedUnit = (unitId: string, difficulties: number[]): UnitV3 => {
+      const questions: QuestionV3[] = difficulties.map((diff, idx) => ({
+        question_id: `${unitId}-q${String(idx + 1).padStart(2, '0')}`,
+        difficulty: diff,
+        difficulty_band: computeDifficultyBand(diff),
+        discrimination: 1.05,
+        type: 'true_false',
+        concept_tag: idx % 2 === 0 ? '基本骨格' : '細孔構造',
+        prompt_html: `設問${idx + 1}の記述の正誤を判定せよ。`,
+        stimulus: null,
+        payload: {
+          statement_html: `結晶構造に関する命題${idx + 1}は成り立つ。`,
+          correction_html: '',
+        },
+        answer: true,
+        explanation: {
+          core: `構造化学の原理に基づき命題${idx + 1}が成立する理由を明確に示せる。`,
+          distractor_analysis: '類似概念との取り違えによる誤判断に注意する必要がある。',
+          takeaway: '定義と適用条件を対応させて判断する。',
+        },
+        source_page: String(10 + idx),
+      }));
+
+      const u: UnitV3 = {
+        ...structuredClone(base),
+        unit: {
+          ...base.unit,
+          unit_id: unitId,
+          page_range: '10-20',
+        },
+        questions,
+        source_metrics: computeSourceMetrics(base.lecture_cards, questions, {
+          source_pages: 10,
+          estimated_char_count: 3500,
+          key_concepts: ['基本骨格', '細孔構造'],
+        }),
+      };
+      return u;
+    };
+
+    // Intro chapter: Lv.15..55 only (advanced === 0)
+    const introUnit = makeSkewedUnit('intro-u01', [15, 22, 28, 35, 38, 42, 48, 55]);
+    expect(introUnit.source_metrics.difficulty_summary.bands.advanced).toBe(0);
+    const introReport = lintUnit(introUnit);
+    expect(introReport.errorCount).toBe(0);
+    expect(introReport.warningCount).toBe(0);
+    expect(introReport.score).toBe(100);
+
+    // Advanced chapter: Lv.45..95 only (basic === 0)
+    const advUnit = makeSkewedUnit('adv-u05', [45, 55, 65, 72, 78, 84, 90, 95]);
+    expect(advUnit.source_metrics.difficulty_summary.bands.basic).toBe(0);
+    const advReport = lintUnit(advUnit);
+    expect(advReport.errorCount).toBe(0);
+    expect(advReport.warningCount).toBe(0);
+    expect(advReport.score).toBe(100);
+
+    // Sub-minute duration formatter quick check
+    expect(formatStudyDuration(25_000)).toBe('25秒');
+    expect(formatStudyDuration(25_000)).not.toBe('0分');
   });
 });

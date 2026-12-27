@@ -3,6 +3,7 @@
 // playback speed (0.8x / 1.0x / 1.25x / 1.5x / 1.75x), and continuous queue callbacks.
 
 import { stripHtmlToPlainText } from '../domain/sanitize';
+export { formatStudyDuration } from '../domain/gamification';
 
 export const TTS_RATES = [0.8, 1.0, 1.25, 1.5, 1.75] as const;
 export type TtsRate = (typeof TTS_RATES)[number];
@@ -69,6 +70,14 @@ export function normalizeTtsRate(rate: number): TtsRate {
     }
   }
   return closest;
+}
+
+/**
+ * Formats a TTS playback rate with consistent decimal precision (e.g. 1 -> "1.0x", 0.8 -> "0.8x", 1.25 -> "1.25x").
+ */
+export function formatTtsRate(rate: number): string {
+  const normalized = normalizeTtsRate(rate);
+  return Number.isInteger(normalized) ? `${normalized.toFixed(1)}x` : `${normalized}x`;
 }
 
 /**

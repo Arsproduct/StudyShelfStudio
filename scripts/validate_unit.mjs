@@ -22,7 +22,7 @@ function printUsage() {
       '  node scripts/validate_unit.mjs <file.json> [file2.json ...] [--fix] [--require-audit] [--json]',
       '',
       'Options:',
-      '  --fix            Auto-fix safe issues (上図/上表, difficulty_band, source_metrics, unsafe HTML/SVG) and save',
+      '  --fix            Auto-fix safe issues (上図/上表, page_range/source_page, difficulty_band, source_metrics, unsafe HTML/SVG) and save',
       '  --require-audit  Require completed Stage 3 independent blind quality_audit (all 5 checks passed)',
       '  --json           Output machine-readable JSON report',
       '  --help           Show this help message',

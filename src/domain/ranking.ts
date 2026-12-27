@@ -25,7 +25,7 @@ export const TIER_DEFINITIONS: readonly TierDefinition[] = [
     minCoverage: 0,
     minRetention: 0,
     minHighDiffAccuracy: 0,
-    labelJa: '判定待ち',
+    labelJa: '未判定',
   },
   {
     tier: 'Bronze',
@@ -166,7 +166,7 @@ export interface BookRankEvaluation {
   coverageRate: number;
   fsrsRetentionRate: number;
   highDiffAccuracy: number;
-  checklist: PromotionCriterion[]; // Always 3 transparent metrics
+  checklist: PromotionCriterion[]; // 1 item for Unranked; 3 transparent metrics for Bronze+
 }
 
 export interface BookRankContext {
@@ -205,9 +205,10 @@ function buildCriteriaForTarget(
   fsrsRetentionRate: number,
   highDiffAccuracy: number,
   hasHighDiffQuestions: boolean,
+  hasAttempts: boolean = true,
 ): PromotionCriterion[] {
-  const scoreMet = score >= target.minScore;
-  const coverageMet = coverageRate >= target.minCoverage;
+  const scoreMet = hasAttempts && score >= target.minScore;
+  const coverageMet = hasAttempts && coverageRate >= target.minCoverage;
 
   // Criterion 3: FSRS定着率 (and for Diamond+, blended/paired with 高難度正答率 when high-diff questions exist)
   const useHighDiff = target.minHighDiffAccuracy > 0 && hasHighDiffQuestions;
@@ -217,11 +218,19 @@ function buildCriteriaForTarget(
   const thirdCurrent = useHighDiff
     ? Math.min(fsrsRetentionRate, highDiffAccuracy)
     : fsrsRetentionRate;
-  const thirdMet = useHighDiff
-    ? fsrsRetentionRate >= target.minRetention && highDiffAccuracy >= target.minHighDiffAccuracy
-    : fsrsRetentionRate >= target.minRetention;
+  const thirdMet =
+    hasAttempts &&
+    (useHighDiff
+      ? fsrsRetentionRate >= target.minRetention && highDiffAccuracy >= target.minHighDiffAccuracy
+      : fsrsRetentionRate >= target.minRetention);
 
   const pct = (v: number) => `${Math.round(v * 100)}%`;
+
+  const zeroSafeProgress = (current: number, targetVal: number): number => {
+    if (!hasAttempts) return 0;
+    if (targetVal <= 0) return 1;
+    return clamp(current / targetVal, 0, 1);
+  };
 
   return [
     {
@@ -231,7 +240,7 @@ function buildCriteriaForTarget(
       targetValue: target.minScore,
       displayCurrent: `${score} pt`,
       displayTarget: `${target.minScore} pt`,
-      progress: target.minScore > 0 ? clamp(score / target.minScore, 0, 1) : 1,
+      progress: zeroSafeProgress(score, target.minScore),
       met: scoreMet,
     },
     {
@@ -241,7 +250,7 @@ function buildCriteriaForTarget(
       targetValue: target.minCoverage,
       displayCurrent: pct(coverageRate),
       displayTarget: pct(target.minCoverage),
-      progress: target.minCoverage > 0 ? clamp(coverageRate / target.minCoverage, 0, 1) : 1,
+      progress: zeroSafeProgress(coverageRate, target.minCoverage),
       met: coverageMet,
     },
     {
@@ -255,26 +264,26 @@ function buildCriteriaForTarget(
       displayTarget: useHighDiff
         ? `定着 ${pct(target.minRetention)} / 高難度 ${pct(target.minHighDiffAccuracy)}`
         : pct(target.minRetention),
-      progress: useHighDiff
-        ? clamp(
-            Math.min(
-              target.minRetention > 0 ? fsrsRetentionRate / target.minRetention : 1,
-              target.minHighDiffAccuracy > 0 ? highDiffAccuracy / target.minHighDiffAccuracy : 1,
-            ),
-            0,
-            1,
-          )
-        : target.minRetention > 0
-          ? clamp(fsrsRetentionRate / target.minRetention, 0, 1)
-          : 1,
+      progress: !hasAttempts
+        ? 0
+        : useHighDiff
+          ? clamp(
+              Math.min(
+                target.minRetention > 0 ? fsrsRetentionRate / target.minRetention : 1,
+                target.minHighDiffAccuracy > 0 ? highDiffAccuracy / target.minHighDiffAccuracy : 1,
+              ),
+              0,
+              1,
+            )
+          : zeroSafeProgress(fsrsRetentionRate, target.minRetention),
       met: thirdMet,
     },
   ];
 }
 
 /**
- * Evaluates a book's unified tier and builds the 3-metric promotion checklist
- * toward the next tier.
+ * Evaluates a book's unified tier and builds the promotion checklist
+ * toward the next tier (1 item for Unranked, 3 transparent metrics for Bronze+).
  */
 export function evaluateBookRank(
   record: BookScoreRecord,
@@ -294,7 +303,6 @@ export function evaluateBookRank(
   const hasHighDiff = (context.highDiffTotalInBook ?? 0) > 0 || record.highDiffAttempts > 0;
 
   if (record.answeredCount <= 0) {
-    const bronzeDef = TIER_DEFINITIONS[1]!;
     return {
       currentTier: 'Unranked',
       nextTier: 'Bronze',
@@ -305,22 +313,14 @@ export function evaluateBookRank(
       checklist: [
         {
           key: 'score',
-          label: '初回演習または実力判定',
+          label: '最初の1問を解答',
           currentValue: 0,
           targetValue: 1,
-          displayCurrent: '0 問',
-          displayTarget: '1 問以上',
+          displayCurrent: '0問',
+          displayTarget: '1問',
           progress: 0,
           met: false,
         },
-        ...buildCriteriaForTarget(
-          bronzeDef,
-          record.score,
-          0,
-          0,
-          0,
-          false,
-        ).slice(1),
       ],
     };
   }
@@ -581,4 +581,129 @@ export function applyAssessmentResults(
   }
 
   return nextRecord;
+}
+
+// ============================================================================
+// Dynamic IRT-CAT Assessment Courses & Quiz Header Title Formatter
+// ============================================================================
+
+export const MAX_ASSESSMENT_QUESTIONS = 30;
+
+export interface AssessmentCourse {
+  count: number;
+  label: string;
+  isFullBook: boolean;
+}
+
+export interface AssessmentCoursesPlan {
+  totalQuestions: number;
+  canStart: boolean;
+  showSelector: boolean;
+  courses: AssessmentCourse[];
+  defaultCount: number;
+  isSmallPool: boolean;
+}
+
+/**
+ * Builds dynamically optimized IRT-CAT assessment courses capped at 30 questions,
+ * never producing redundant courses or "(最大N)" labels.
+ */
+export function buildAssessmentCourses(totalQuestions: number): AssessmentCoursesPlan {
+  const n = Number.isFinite(totalQuestions) ? Math.max(0, Math.floor(totalQuestions)) : 0;
+
+  if (n <= 0) {
+    return {
+      totalQuestions: 0,
+      canStart: false,
+      showSelector: false,
+      courses: [],
+      defaultCount: 0,
+      isSmallPool: false,
+    };
+  }
+
+  if (n <= 10) {
+    return {
+      totalQuestions: n,
+      canStart: true,
+      showSelector: false,
+      courses: [{ count: n, label: `全${n}問`, isFullBook: true }],
+      defaultCount: n,
+      isSmallPool: n < 10,
+    };
+  }
+
+  if (n <= 20) {
+    return {
+      totalQuestions: n,
+      canStart: true,
+      showSelector: true,
+      courses: [
+        { count: 10, label: '10問', isFullBook: false },
+        { count: n, label: `全${n}問`, isFullBook: true },
+      ],
+      defaultCount: 10,
+      isSmallPool: false,
+    };
+  }
+
+  if (n < MAX_ASSESSMENT_QUESTIONS) {
+    return {
+      totalQuestions: n,
+      canStart: true,
+      showSelector: true,
+      courses: [
+        { count: 10, label: '10問', isFullBook: false },
+        { count: 20, label: '20問', isFullBook: false },
+        { count: n, label: `全${n}問`, isFullBook: true },
+      ],
+      defaultCount: 10,
+      isSmallPool: false,
+    };
+  }
+
+  return {
+    totalQuestions: n,
+    canStart: true,
+    showSelector: true,
+    courses: [
+      { count: 10, label: '10問', isFullBook: false },
+      { count: 20, label: '20問', isFullBook: false },
+      { count: MAX_ASSESSMENT_QUESTIONS, label: `${MAX_ASSESSMENT_QUESTIONS}問`, isFullBook: n === MAX_ASSESSMENT_QUESTIONS },
+    ],
+    defaultCount: 10,
+    isSmallPool: false,
+  };
+}
+
+/**
+ * Resolves a preferred assessment question count against the valid courses for a book.
+ */
+export function resolveAssessmentCount(totalQuestions: number, preferredCount?: number): number {
+  const plan = buildAssessmentCourses(totalQuestions);
+  if (!plan.canStart) return 0;
+  if (
+    preferredCount !== undefined &&
+    plan.courses.some((course) => course.count === preferredCount)
+  ) {
+    return preferredCount;
+  }
+  return plan.defaultCount;
+}
+
+/**
+ * Formats the QuizScreen header title without duplicating `bookShortTitle`.
+ */
+export function formatQuizHeaderTitle(
+  bookShortTitle: string | null | undefined,
+  headerTitle: string | null | undefined,
+): string {
+  const short = (bookShortTitle ?? '').trim();
+  const title = (headerTitle ?? '').trim();
+
+  if (!short) return title;
+  if (!title) return short;
+  if (title.includes(short)) return title;
+
+  return `${short} · ${title}`;
 }

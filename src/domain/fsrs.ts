@@ -1,7 +1,7 @@
 // FSRS v5 (19-parameter spaced repetition scheduler) + Anti-Anki-Hell Rehab Priority Queue
 // Pure TypeScript — zero DOM / React dependencies.
 
-import type { FsrsRating, FsrsState, ReviewCard } from './schema';
+import type { BookRecord, FsrsRating, FsrsState, ReviewCard, UnitRecord } from './schema';
 
 export const MS_PER_DAY = 86_400_000;
 export const MS_PER_MINUTE = 60_000;
@@ -537,4 +537,61 @@ export function buildReviewQueue(
   }
 
   return candidates.slice(0, limit);
+}
+
+// ============================================================================
+// Active-Book / Active-Unit Review Card Filtering (Ghost Card Prevention)
+// ============================================================================
+
+export interface ActiveReviewCardScope {
+  activeQuestionIds?: ReadonlySet<string>;
+  activeBookIds?: ReadonlySet<string>;
+  activeUnitIds?: ReadonlySet<string>;
+}
+
+/**
+ * Collects the set of active `question_id`s belonging exclusively to non-deleted books
+ * (`book.deletedAt == null`) and non-deleted units (`unit.deletedAt == null`).
+ */
+export function collectActiveQuestionIds(
+  books: ReadonlyArray<Pick<BookRecord, 'bookId' | 'deletedAt'>>,
+  units: ReadonlyArray<Pick<UnitRecord, 'bookId' | 'deletedAt' | 'data'>>,
+): Set<string> {
+  const activeBookIds = new Set<string>();
+  for (const book of books) {
+    if (book.deletedAt == null) {
+      activeBookIds.add(book.bookId);
+    }
+  }
+
+  const activeQuestionIds = new Set<string>();
+  for (const unit of units) {
+    if (unit.deletedAt != null) continue;
+    if (!activeBookIds.has(unit.bookId)) continue;
+    for (const q of unit.data.questions) {
+      activeQuestionIds.add(q.question_id);
+    }
+  }
+  return activeQuestionIds;
+}
+
+/**
+ * Filters out ghost review cards whose parent book, unit, or question has been soft-deleted
+ * or removed. Accepts either a Set of active `questionId`s or a structured scope object.
+ */
+export function filterActiveReviewCards(
+  cards: ReadonlyArray<ReviewCard>,
+  activeScope: ReadonlySet<string> | ActiveReviewCardScope,
+): ReviewCard[] {
+  if (activeScope instanceof Set) {
+    return cards.filter((card) => activeScope.has(card.questionId));
+  }
+
+  const scope = activeScope as ActiveReviewCardScope;
+  return cards.filter((card) => {
+    if (scope.activeBookIds && !scope.activeBookIds.has(card.bookId)) return false;
+    if (scope.activeUnitIds && !scope.activeUnitIds.has(card.unitId)) return false;
+    if (scope.activeQuestionIds && !scope.activeQuestionIds.has(card.questionId)) return false;
+    return true;
+  });
 }

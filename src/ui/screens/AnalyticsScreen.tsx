@@ -3,7 +3,7 @@
 // - GitHub Grass-Style Learning Calendar Heatmap (Light/Dark + Interactive Day Tooltip + 390px overflow-safe)
 // - Concept Tag Weakness Chart & Book-Level Weakness Chart -> Direct 1-Tap Weakness Quiz Launch
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { motion } from 'motion/react';
 import {
@@ -34,8 +34,9 @@ import {
 import { FSRS_STATE, getCardRetrievability } from '../../domain/fsrs';
 import {
   evaluateStreak,
+  formatKpiCount,
   formatLocalDateKey,
-  formatStudyDuration,
+  formatStudyDurationParts,
   getLevelFromXp,
   parseDateKeyToUtcDayNumber,
   utcDayNumberToDateKey,
@@ -156,10 +157,29 @@ export function AnalyticsScreen() {
     };
   }, []);
 
+  // Auto-fallback to 'all' if selected book is deleted or only 0-1 active books remain
+  useEffect(() => {
+    if (!liveData || weaknessBookFilter === 'all') return;
+    const stillValid =
+      liveData.books.length > 1 &&
+      liveData.books.some((b) => b.bookId === weaknessBookFilter);
+    if (!stillValid) {
+      setWeaknessBookFilter('all');
+      setShowAllThemes(false);
+    }
+  }, [liveData, weaknessBookFilter]);
+
   const analytics = useMemo(() => {
     if (!liveData) return null;
     const { books, units, reviewCards, studyLogs, dailyStats, bookScores, settings } =
       liveData;
+
+    const effectiveWeaknessBookFilter =
+      weaknessBookFilter !== 'all' &&
+      books.length > 1 &&
+      books.some((b) => b.bookId === weaknessBookFilter)
+        ? weaknessBookFilter
+        : 'all';
 
     const nowMs = Date.now();
     const todayDate = new Date(nowMs);
@@ -262,7 +282,12 @@ export function AnalyticsScreen() {
     >();
 
     for (const u of units) {
-      if (weaknessBookFilter !== 'all' && u.bookId !== weaknessBookFilter) continue;
+      if (
+        effectiveWeaknessBookFilter !== 'all' &&
+        u.bookId !== effectiveWeaknessBookFilter
+      ) {
+        continue;
+      }
       for (const q of u.data.questions) {
         const tag = q.concept_tag.trim() || '未分類';
         const acc = conceptMap.get(tag) ?? {
@@ -395,6 +420,7 @@ export function AnalyticsScreen() {
     return {
       todayKey,
       books,
+      effectiveWeaknessBookFilter,
       totalAnswered,
       overallAccuracyPct,
       totalXp,
@@ -441,6 +467,7 @@ export function AnalyticsScreen() {
     ? activeThemePool.filter((item) => item.tag.toLowerCase().includes(normalizedQuery))
     : activeThemePool;
   const displayedThemes = showAllThemes ? filteredThemes : filteredThemes.slice(0, 5);
+  const studyDurationParts = formatStudyDurationParts(analytics.totalStudyMs);
 
   return (
     <div className="px-4 pt-4 pb-nav-safe sm:px-6 sm:pt-6 max-w-5xl mx-auto space-y-4 sm:space-y-5">
@@ -527,57 +554,122 @@ export function AnalyticsScreen() {
       </section>
 
       {/* Overall KPI Strip */}
-      <section className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        <div className="card-editorial rounded-2xl p-3.5 space-y-1">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted">
-            <Target className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
-            <span>累計解答 / 正答率</span>
+      <section
+        data-testid="kpi-strip"
+        className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-stretch"
+      >
+        <div
+          data-testid="kpi-card"
+          className="card-editorial rounded-2xl p-3 sm:p-3.5 flex flex-col justify-between gap-1 min-w-0"
+        >
+          <div
+            data-testid="kpi-label"
+            className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted leading-4 whitespace-nowrap overflow-hidden"
+          >
+            <Target className="h-3.5 w-3.5 text-brand shrink-0" aria-hidden="true" />
+            <span className="truncate">累計解答 / 正答率</span>
           </div>
-          <div className="text-lg sm:text-xl font-extrabold text-ink tabular-nums">
-            {analytics.totalAnswered}問
+          <div
+            data-testid="kpi-value"
+            className="flex items-baseline flex-nowrap whitespace-nowrap overflow-hidden text-[clamp(1.0625rem,4.4vw,1.25rem)] font-extrabold text-ink tabular-nums leading-7 tracking-tight"
+          >
+            <span>{formatKpiCount(analytics.totalAnswered)}</span>
+            <span className="text-[11px] sm:text-xs font-bold text-ink-muted ml-0.5">問</span>
           </div>
-          <div className="text-[11px] font-semibold text-success tabular-nums">
+          <div
+            data-testid="kpi-sub"
+            className="text-[11px] font-semibold text-success tabular-nums leading-4 whitespace-nowrap overflow-hidden"
+          >
             {analytics.overallAccuracyPct !== null
               ? `正答率 ${analytics.overallAccuracyPct}%`
               : '演習待ち'}
           </div>
         </div>
 
-        <div className="card-editorial rounded-2xl p-3.5 space-y-1">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted">
-            <Flame className="h-3.5 w-3.5 text-warning" aria-hidden="true" />
-            <span>連続学習</span>
+        <div
+          data-testid="kpi-card"
+          className="card-editorial rounded-2xl p-3 sm:p-3.5 flex flex-col justify-between gap-1 min-w-0"
+        >
+          <div
+            data-testid="kpi-label"
+            className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted leading-4 whitespace-nowrap overflow-hidden"
+          >
+            <Flame className="h-3.5 w-3.5 text-warning shrink-0" aria-hidden="true" />
+            <span className="truncate">連続学習</span>
           </div>
-          <div className="text-lg sm:text-xl font-extrabold text-ink tabular-nums">
-            {analytics.streakInfo.currentStreak}日
+          <div
+            data-testid="kpi-value"
+            className="flex items-baseline flex-nowrap whitespace-nowrap overflow-hidden text-[clamp(1.0625rem,4.4vw,1.25rem)] font-extrabold text-ink tabular-nums leading-7 tracking-tight"
+          >
+            <span>{formatKpiCount(analytics.streakInfo.currentStreak)}</span>
+            <span className="text-[11px] sm:text-xs font-bold text-ink-muted ml-0.5">日</span>
           </div>
-          <div className="text-[11px] font-semibold text-ink-muted tabular-nums">
-            最長 {analytics.streakInfo.longestStreak}日
+          <div
+            data-testid="kpi-sub"
+            className="text-[11px] font-semibold text-ink-muted tabular-nums leading-4 whitespace-nowrap overflow-hidden"
+          >
+            最長 {formatKpiCount(analytics.streakInfo.longestStreak)}日
           </div>
         </div>
 
-        <div className="card-editorial rounded-2xl p-3.5 space-y-1">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted">
-            <Trophy className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
-            <span>レベル / XP</span>
+        <div
+          data-testid="kpi-card"
+          className="card-editorial rounded-2xl p-3 sm:p-3.5 flex flex-col justify-between gap-1 min-w-0"
+        >
+          <div
+            data-testid="kpi-label"
+            className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted leading-4 whitespace-nowrap overflow-hidden"
+          >
+            <Trophy className="h-3.5 w-3.5 text-amber-500 shrink-0" aria-hidden="true" />
+            <span className="truncate">レベル / XP</span>
           </div>
-          <div className="text-lg sm:text-xl font-extrabold text-ink tabular-nums">
-            Lv.{analytics.levelInfo.level}
+          <div
+            data-testid="kpi-value"
+            className="flex items-baseline flex-nowrap whitespace-nowrap overflow-hidden text-[clamp(1.0625rem,4.4vw,1.25rem)] font-extrabold text-ink tabular-nums leading-7 tracking-tight"
+          >
+            <span className="text-xs sm:text-sm font-bold text-ink-muted mr-0.5">Lv.</span>
+            <span>{formatKpiCount(analytics.levelInfo.level)}</span>
           </div>
-          <div className="text-[11px] font-semibold text-ink-muted tabular-nums">
-            {analytics.totalXp.toLocaleString()} XP
+          <div
+            data-testid="kpi-sub"
+            className="text-[11px] font-semibold text-ink-muted tabular-nums leading-4 whitespace-nowrap overflow-hidden"
+          >
+            {formatKpiCount(analytics.totalXp)} XP
           </div>
         </div>
 
-        <div className="card-editorial rounded-2xl p-3.5 space-y-1">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted">
-            <Clock className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
-            <span>累計学習時間</span>
+        <div
+          data-testid="kpi-card"
+          className="card-editorial rounded-2xl p-3 sm:p-3.5 flex flex-col justify-between gap-1 min-w-0"
+        >
+          <div
+            data-testid="kpi-label"
+            className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted leading-4 whitespace-nowrap overflow-hidden"
+          >
+            <Clock className="h-3.5 w-3.5 text-brand shrink-0" aria-hidden="true" />
+            <span className="truncate">累計学習時間</span>
           </div>
-          <div className="text-lg sm:text-xl font-extrabold text-ink tabular-nums">
-            {formatStudyDuration(analytics.totalStudyMs)}
+          <div
+            data-testid="kpi-value"
+            className="flex items-baseline flex-nowrap whitespace-nowrap overflow-hidden text-[clamp(1.0625rem,4.4vw,1.25rem)] font-extrabold text-ink tabular-nums leading-7 tracking-tight"
+          >
+            {studyDurationParts.map((part, idx) => (
+              <span key={`${part.unit}-${idx}`} className="inline-flex items-baseline">
+                <span>{part.value}</span>
+                <span
+                  className={`text-[11px] sm:text-xs font-bold text-ink-muted ${
+                    idx < studyDurationParts.length - 1 ? 'mx-0.5' : 'ml-0.5'
+                  }`}
+                >
+                  {part.unit}
+                </span>
+              </span>
+            ))}
           </div>
-          <div className="text-[11px] font-semibold text-ink-muted tabular-nums">
+          <div
+            data-testid="kpi-sub"
+            className="text-[11px] font-semibold text-ink-muted tabular-nums leading-4 whitespace-nowrap overflow-hidden"
+          >
             直近16週 {analytics.activeDaysLast112}日活動
           </div>
         </div>
@@ -736,8 +828,11 @@ export function AnalyticsScreen() {
       </motion.section>
 
       {/* Theme-Based Weakness Chart (Top 5 Default + Attempted/Unattempted Tabs + Search) */}
-      <section className="card-editorial rounded-2xl p-4 sm:p-5 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
+      <section
+        data-testid="theme-weakness-card"
+        className="card-editorial rounded-2xl p-4 sm:p-5 space-y-2.5"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
           <div className="min-w-0">
             <h2 className="text-sm sm:text-base font-bold text-ink flex items-center gap-1.5">
               <TrendingUp className="h-4 w-4 text-danger shrink-0" aria-hidden="true" />
@@ -749,24 +844,33 @@ export function AnalyticsScreen() {
           </div>
 
           {analytics.books.length > 1 && (
-            <select
-              aria-label="弱点チャートの教材絞り込み"
-              value={weaknessBookFilter}
-              onChange={(e) => {
-                setWeaknessBookFilter(e.target.value);
-                setShowAllThemes(false);
-              }}
-              className="min-h-[44px] max-w-[156px] px-2.5 rounded-xl bg-elevated border border-border text-xs font-semibold text-ink focus:outline-none focus:border-brand shrink-0"
+            <label
+              data-testid="weakness-book-filter-wrap"
+              className="flex items-center gap-2 min-h-[44px] px-3 rounded-xl bg-elevated border border-border focus-within:border-brand text-xs w-full sm:w-auto sm:min-w-[220px] sm:max-w-[320px] transition-colors shrink-0"
             >
-              <option value="all" className="bg-surface text-ink">
-                すべての教材
-              </option>
-              {analytics.books.map((b) => (
-                <option key={b.bookId} value={b.bookId} className="bg-surface text-ink">
-                  {b.title}
+              <BookOpen className="h-4 w-4 text-ink-muted shrink-0" aria-hidden="true" />
+              <span className="text-ink-muted font-semibold shrink-0">教材</span>
+              <select
+                data-testid="weakness-book-filter"
+                aria-label="弱点チャートの教材絞り込み"
+                value={analytics.effectiveWeaknessBookFilter}
+                onChange={(e) => {
+                  playTapSound();
+                  setWeaknessBookFilter(e.target.value);
+                  setShowAllThemes(false);
+                }}
+                className="flex-1 min-w-0 bg-transparent text-ink font-semibold focus:outline-none py-2 truncate"
+              >
+                <option value="all" className="bg-surface text-ink">
+                  すべての教材
                 </option>
-              ))}
-            </select>
+                {analytics.books.map((b) => (
+                  <option key={b.bookId} value={b.bookId} className="bg-surface text-ink">
+                    {b.title}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
         </div>
 
@@ -819,8 +923,8 @@ export function AnalyticsScreen() {
                 </button>
               </div>
 
-              {activeThemePool.length > 8 && (
-                <label className="flex items-center gap-2 min-h-[44px] px-3 rounded-xl bg-elevated border border-border flex-1">
+              {(activeThemePool.length > 8 || themeSearch.length > 0) && (
+                <label className="flex items-center gap-2 min-h-[44px] px-3 rounded-xl bg-elevated border border-border focus-within:border-brand flex-1 transition-colors">
                   <Search className="h-4 w-4 text-ink-subtle shrink-0" aria-hidden="true" />
                   <input
                     type="search"
@@ -867,7 +971,9 @@ export function AnalyticsScreen() {
                         startWeaknessQuiz(
                           item.tag,
                           item.questionIds.slice(0, 15),
-                          item.primaryBookId,
+                          analytics.effectiveWeaknessBookFilter !== 'all'
+                            ? analytics.effectiveWeaknessBookFilter
+                            : item.primaryBookId,
                         );
                       }}
                       className="w-full min-h-[48px] px-3 py-1.5 rounded-xl bg-elevated/70 hover:bg-elevated border border-border hover:border-brand/40 text-left transition-colors space-y-1"

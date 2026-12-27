@@ -263,6 +263,7 @@ export function QuizScreen({
         );
 
         const entryByQuestionId = new Map<string, ResolvedQuestionEntry>();
+        const entryByBookAndQuestionId = new Map<string, ResolvedQuestionEntry>();
         const entryByUnitAndQuestionId = new Map<string, ResolvedQuestionEntry>();
         for (const u of activeUnits) {
           const b = activeBooks.get(u.bookId)!;
@@ -275,6 +276,7 @@ export function QuizScreen({
               unitTitle: u.data.unit.title,
             };
             entryByQuestionId.set(q.question_id, resolved);
+            entryByBookAndQuestionId.set(`${u.bookId}::${q.question_id}`, resolved);
             entryByUnitAndQuestionId.set(`${u.unitId}::${q.question_id}`, resolved);
           }
         }
@@ -331,8 +333,9 @@ export function QuizScreen({
             for (const qid of questionIds) {
               const found =
                 (unitId ? entryByUnitAndQuestionId.get(`${unitId}::${qid}`) : undefined) ??
+                (bookId ? entryByBookAndQuestionId.get(`${bookId}::${qid}`) : undefined) ??
                 entryByQuestionId.get(qid);
-              if (found) queue.push(found);
+              if (found && (!bookId || found.bookId === bookId)) queue.push(found);
             }
           } else if (mode === 'review') {
             const dueItems = buildReviewQueue(activeCards, Date.now(), {

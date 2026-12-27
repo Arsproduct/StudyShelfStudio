@@ -37,6 +37,7 @@ interface ScreenAuditMetrics {
   tabWidthViolations: string[];
   contrastViolations: string[];
   heatmapViolations: string[];
+  kpiViolations: string[];
   katexErrors: number;
   brokenSvgs: string[];
   consoleErrors: string[];
@@ -653,6 +654,7 @@ async function auditScreen(
     const tabWidthViolations: string[] = [];
     const contrastViolations: string[] = [];
     const heatmapViolations: string[] = [];
+    const kpiViolations: string[] = [];
 
     // Gate 1: Forbidden Copy & Anti-Pattern Zero Check on visible text
     const visibleBodyText = document.body.innerText || '';
@@ -905,6 +907,100 @@ async function auditScreen(
       }
     }
 
+    // Gate 9: Analytics 4-card KPI strip — single-line value/sub/label, zero overflow, uniform row heights
+    const kpiStrip = document.querySelector<HTMLElement>('[data-testid="kpi-strip"]');
+    if (kpiStrip && isVisibleElement(kpiStrip)) {
+      const kpiCards = Array.from(
+        kpiStrip.querySelectorAll<HTMLElement>('[data-testid="kpi-card"]'),
+      ).filter((c) => isVisibleElement(c));
+      if (kpiCards.length !== 4) {
+        kpiViolations.push(`Expected 4 KPI cards, found ${kpiCards.length}`);
+      } else {
+        const cardMeasurements = kpiCards.map((card, idx) => {
+          const cardRect = card.getBoundingClientRect();
+          if (card.scrollWidth > card.clientWidth + 1) {
+            kpiViolations.push(
+              `KPI card #${idx + 1} overflows horizontally (${card.scrollWidth}>${card.clientWidth})`,
+            );
+          }
+
+          const labelEl = card.querySelector<HTMLElement>('[data-testid="kpi-label"]');
+          const valueEl = card.querySelector<HTMLElement>('[data-testid="kpi-value"]');
+          const subEl = card.querySelector<HTMLElement>('[data-testid="kpi-sub"]');
+
+          const checkSingleLine = (
+            el: HTMLElement | null,
+            name: string,
+            maxSingleLinePx: number,
+          ): DOMRect | null => {
+            if (!el) {
+              kpiViolations.push(`KPI card #${idx + 1} missing ${name}`);
+              return null;
+            }
+            const r = el.getBoundingClientRect();
+            const txt = (el.innerText || '').replace(/\s+/g, ' ').trim();
+            if (el.scrollWidth > el.clientWidth + 1) {
+              kpiViolations.push(
+                `KPI card #${idx + 1} ${name} overflows ("${txt}": ${el.scrollWidth}>${el.clientWidth})`,
+              );
+            }
+            if (r.height > maxSingleLinePx) {
+              kpiViolations.push(
+                `KPI card #${idx + 1} ${name} wrapped to multi-line ("${txt}": h=${r.height.toFixed(1)}px > ${maxSingleLinePx}px)`,
+              );
+            }
+            return r;
+          };
+
+          const labelRect = checkSingleLine(labelEl, 'label', 22);
+          const labelSpan = labelEl?.querySelector<HTMLElement>('span');
+          if (labelSpan && labelSpan.scrollWidth > labelSpan.clientWidth + 1) {
+            kpiViolations.push(
+              `KPI card #${idx + 1} label text truncated ("${(labelSpan.innerText || '').trim()}": ${labelSpan.scrollWidth}>${labelSpan.clientWidth})`,
+            );
+          }
+          const valueRect = checkSingleLine(valueEl, 'value', 32);
+          const subRect = checkSingleLine(subEl, 'sub', 22);
+
+          return { idx, cardRect, labelRect, valueRect, subRect };
+        });
+
+        // All 4 cards must share uniform height (<= 1px diff)
+        const heights = cardMeasurements.map((m) => m.cardRect.height);
+        const minH = Math.min(...heights);
+        const maxH = Math.max(...heights);
+        if (maxH - minH > 1) {
+          kpiViolations.push(
+            `KPI cards height mismatch: min=${minH.toFixed(1)}px max=${maxH.toFixed(1)}px`,
+          );
+        }
+
+        // Same-row cards must align on label, value, and sub vertical offsets
+        for (let i = 0; i < cardMeasurements.length; i += 1) {
+          for (let j = i + 1; j < cardMeasurements.length; j += 1) {
+            const a = cardMeasurements[i]!;
+            const b = cardMeasurements[j]!;
+            if (Math.abs(a.cardRect.top - b.cardRect.top) > 2) continue;
+            if (Math.abs(a.cardRect.height - b.cardRect.height) > 1) {
+              kpiViolations.push(
+                `Same-row KPI cards #${a.idx + 1} & #${b.idx + 1} height mismatch (${a.cardRect.height.toFixed(1)} vs ${b.cardRect.height.toFixed(1)})`,
+              );
+            }
+            if (a.valueRect && b.valueRect && Math.abs(a.valueRect.top - b.valueRect.top) > 1.5) {
+              kpiViolations.push(
+                `Same-row KPI cards #${a.idx + 1} & #${b.idx + 1} value vertical misalignment (${a.valueRect.top.toFixed(1)} vs ${b.valueRect.top.toFixed(1)})`,
+              );
+            }
+            if (a.subRect && b.subRect && Math.abs(a.subRect.top - b.subRect.top) > 1.5) {
+              kpiViolations.push(
+                `Same-row KPI cards #${a.idx + 1} & #${b.idx + 1} sub vertical misalignment (${a.subRect.top.toFixed(1)} vs ${b.subRect.top.toFixed(1)})`,
+              );
+            }
+          }
+        }
+      }
+    }
+
     return {
       horizontalOverflowPx,
       buttonOverlaps,
@@ -915,6 +1011,7 @@ async function auditScreen(
       tabWidthViolations,
       contrastViolations,
       heatmapViolations,
+      kpiViolations,
       katexErrors,
       brokenSvgs,
     };
@@ -934,6 +1031,7 @@ async function auditScreen(
     tabWidthViolations: domAudit.tabWidthViolations,
     contrastViolations: domAudit.contrastViolations,
     heatmapViolations: domAudit.heatmapViolations,
+    kpiViolations: domAudit.kpiViolations,
     katexErrors: domAudit.katexErrors,
     brokenSvgs: domAudit.brokenSvgs,
     consoleErrors: errSnap.consoleErrors,
@@ -1353,6 +1451,8 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       await expect(page.getByRole('heading', { name: '分析・ツール' })).toBeVisible();
       await expect(page.getByText('学習カレンダー（直近16週間）')).toBeVisible();
       await expect(page.getByText('テーマ別の弱点')).toBeVisible();
+      // Single-book subtraction principle: book filter dropdown must NOT render when <= 1 active book
+      await expect(page.getByTestId('weakness-book-filter')).toHaveCount(0);
 
       await auditScreen(page, vp, '09_analytics_top', collector, {
         screenshotName: '09_analytics',
@@ -1572,15 +1672,15 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
     });
   }
 
-  // Extra Gate Suite: Empty State (0 books) & Heavy Data Scale (3 books, 150 questions, 40 themes, 36 reviews)
-  test('Empty-state semantics & Heavy-data (150q / 40 themes / 36 reviews) density audit at 360x800', async ({
+  // Extra Gate Suite: Empty State (0 books) & Heavy Data Scale (3 books, 150 questions, 40 themes, 36 reviews, multi-digit KPIs)
+  test('Empty-state semantics & Heavy-data (multi-digit KPIs / 3 books / 40 themes / 36 reviews) audit at 360px & 1280px (Light + Dark)', async ({
     browser,
   }) => {
     const vp: ViewportSpec = {
       id: 'mobile_360',
       width: 360,
       height: 800,
-      captureScreenshots: false,
+      captureScreenshots: true,
     };
     const context = await browser.newContext({
       viewport: { width: vp.width, height: vp.height },
@@ -1650,7 +1750,18 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
     expect(reviewEmptyText).not.toContain('素晴らしいペース');
     await auditScreen(page, vp, 'scale_empty_review_360', collector);
 
-    // 2. Seed Heavy Data Scale: 3 books, 10 units, 150 questions, 40 themes, 36 due review cards
+    // Analytics 0-book: Book filter must NOT render
+    await page
+      .locator('nav[aria-label="ボトムナビゲーション"] button')
+      .filter({ hasText: '分析' })
+      .first()
+      .click();
+    await waitForUiSettled(page);
+    await expect(page.getByTestId('weakness-book-filter')).toHaveCount(0);
+    await auditScreen(page, vp, 'scale_empty_analytics_360', collector);
+
+    // 2. Seed Heavy Data Scale: 3 books (with long formal titles), 10 units, 150 questions, 40 themes (incl. shared theme),
+    //    36 due review cards, and multi-digit KPI dailyStats (12,345問 / 365日 / Lv.101・258,400 XP / 125時間40分 -> 125時間)
     await page.evaluate(async () => {
       const now = Date.now();
       const MS_DAY = 86_400_000;
@@ -1659,16 +1770,65 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
         openReq.onsuccess = () => resolve(openReq.result);
         openReq.onerror = () => reject(openReq.error);
       });
-      const tx = db.transaction(['books', 'units', 'reviewCards', 'bookScores'], 'readwrite');
+      const tx = db.transaction(
+        ['books', 'units', 'reviewCards', 'bookScores', 'dailyStats'],
+        'readwrite',
+      );
       const bookStore = tx.objectStore('books');
       const unitStore = tx.objectStore('units');
       const cardStore = tx.objectStore('reviewCards');
       const scoreStore = tx.objectStore('bookScores');
+      const statStore = tx.objectStore('dailyStats');
+
+      statStore.clear();
+      const pad2 = (n: number) => String(n).padStart(2, '0');
+      const fmtDate = (d: Date) =>
+        `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+
+      // 365 consecutive active days:
+      // - totalAnswered = 364 * 33 + 333 = 12,345
+      // - totalCorrect  = 364 * 29 + 308 = 10,864 (88%)
+      // - totalXp       = 364 * 700 + 3,600 = 258,400 XP (Lv.101)
+      // - totalStudyMs  = (125 * 60 + 40) * 60_000 = 452,400,000 ms (125時間40分 -> 125時間)
+      const totalStudyMsTarget = (125 * 60 + 40) * 60_000;
+      const perDayStudyMs = Math.floor(totalStudyMsTarget / 365);
+      const todayStudyMs = totalStudyMsTarget - perDayStudyMs * 364;
+      for (let daysAgo = 0; daysAgo < 365; daysAgo += 1) {
+        const dt = new Date(now - daysAgo * MS_DAY);
+        const isToday = daysAgo === 0;
+        statStore.put({
+          date: fmtDate(dt),
+          questionsAnswered: isToday ? 333 : 33,
+          correctCount: isToday ? 308 : 29,
+          lecturesCompleted: daysAgo % 5 === 0 ? 1 : 0,
+          xpEarned: isToday ? 3600 : 700,
+          studyTimeMs: isToday ? todayStudyMs : perDayStudyMs,
+          freezeUsed: false,
+        });
+      }
 
       const bookDefs = [
-        { id: 'heavy_b1', title: 'ゼオライト科学と分子ふるい触媒の基礎', short: 'ゼオライト科学', color: '#1D4ED8', unitCount: 4 },
-        { id: 'heavy_b2', title: '物理化学と統計熱力学の応用問題集', short: '統計熱力学', color: '#059669', unitCount: 3 },
-        { id: 'heavy_b3', title: '錯体化学と光触媒反応の精密解析', short: '錯体・光触媒', color: '#7C3AED', unitCount: 3 },
+        {
+          id: 'heavy_b1',
+          title: 'ゼオライト科学と分子ふるい触媒の基礎・反応設計ハンドブック',
+          short: 'ゼオライト科学',
+          color: '#1D4ED8',
+          unitCount: 4,
+        },
+        {
+          id: 'heavy_b2',
+          title: '物理化学と統計熱力学の応用問題集（上級演習編）',
+          short: '統計熱力学',
+          color: '#059669',
+          unitCount: 3,
+        },
+        {
+          id: 'heavy_b3',
+          title: '錯体化学と光触媒反応の精密解析と応用実践',
+          short: '錯体・光触媒',
+          color: '#7C3AED',
+          unitCount: 3,
+        },
       ];
 
       let globalTagIdx = 0;
@@ -1703,8 +1863,13 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
           const questions = [];
           for (let qIdx = 0; qIdx < 15; qIdx += 1) {
             const qId = `${unitId}-q${qIdx + 1}`;
-            const tag = `テーマ${(globalTagIdx % 40) + 1}（${b.short}）`;
-            globalTagIdx += 1;
+            // Put a deliberate shared theme on uIdx=0, qIdx=0..1 of heavy_b1 and heavy_b2
+            // so book-scoped weakness quiz launch can be verified strictly.
+            const isShared = (b.id === 'heavy_b1' || b.id === 'heavy_b2') && uIdx === 0 && qIdx < 2;
+            const tag = isShared
+              ? '共通テーマ：速度論と平衡'
+              : `テーマ${(globalTagIdx % 39) + 1}（${b.short}）`;
+            if (!isShared) globalTagIdx += 1;
             questions.push({
               question_id: qId,
               difficulty: 30 + ((qIdx * 5) % 60),
@@ -1731,8 +1896,8 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
               source_page: '12',
             });
 
-            if (dueCounter < 36) {
-              dueCounter += 1;
+            if (isShared || dueCounter < 36) {
+              if (!isShared) dueCounter += 1;
               cardStore.put({
                 questionId: qId,
                 bookId: b.id,
@@ -1743,12 +1908,12 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
                 elapsedDays: 2,
                 scheduledDays: 1,
                 reps: 2,
-                lapses: dueCounter % 3 === 0 ? 1 : 0,
+                lapses: isShared ? 2 : dueCounter % 3 === 0 ? 1 : 0,
                 due: now - MS_DAY,
                 lastReviewedAt: now - 2 * MS_DAY,
                 masteredExcluded: false,
-                totalAttempts: 3,
-                totalCorrect: dueCounter % 2 === 0 ? 2 : 1,
+                totalAttempts: 4,
+                totalCorrect: isShared ? 1 : dueCounter % 2 === 0 ? 2 : 1,
               });
             }
           }
@@ -1832,7 +1997,7 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
     expect(reviewMetrics.scrollHeight).toBeLessThanOrEqual(vp.height * 4.5);
     await auditScreen(page, vp, 'scale_heavy_review_360', collector);
 
-    // Gate 5b: Analytics heavy-data density (40 themes -> weakness section height <= 560px)
+    // Gate 5b: Analytics heavy-data (360px Light) — Multi-digit KPIs + Book Filter + 40 Themes
     await page
       .locator('nav[aria-label="ボトムナビゲーション"] button')
       .filter({ hasText: '分析' })
@@ -1840,18 +2005,258 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       .click();
     await waitForUiSettled(page);
     await expect(page.getByText('テーマ別の弱点')).toBeVisible();
+
+    // Verify multi-digit KPI rendered strings
+    const kpiStripText = await page.getByTestId('kpi-strip').innerText();
+    expect(kpiStripText).toContain('12,345');
+    expect(kpiStripText).toContain('365');
+    expect(kpiStripText).toContain('Lv.');
+    expect(kpiStripText).toContain('101');
+    expect(kpiStripText).toContain('258,400 XP');
+    expect(kpiStripText).toContain('125');
+    expect(kpiStripText).toContain('時間');
+    expect(kpiStripText).not.toContain('125時間40分');
+
+    // Verify book filter dropdown is visible with 'すべての教材' default and formal titles
+    const bookFilter = page.getByTestId('weakness-book-filter');
+    await expect(bookFilter).toBeVisible();
+    await expect(bookFilter).toHaveValue('all');
+    const optionTexts = await bookFilter.locator('option').allInnerTexts();
+    expect(optionTexts[0]).toBe('すべての教材');
+    expect(optionTexts).toContain('ゼオライト科学と分子ふるい触媒の基礎・反応設計ハンドブック');
+    expect(optionTexts).toContain('物理化学と統計熱力学の応用問題集（上級演習編）');
+    expect(optionTexts).toContain('錯体化学と光触媒反応の精密解析と応用実践');
+
+    // Capture Light 360px heavy analytics (top + weakness card)
+    await auditScreen(page, vp, 'scale_heavy_analytics_light_360', collector, {
+      screenshotName: 'scale_heavy_analytics_light',
+    });
+    await auditScreen(page, vp, 'scale_heavy_analytics_weakness_360', collector, {
+      screenshotName: 'scale_heavy_analytics_weakness',
+      scrollToTopBeforeShot: false,
+      scrollSelectorBeforeShot: '[data-testid="theme-weakness-card"]',
+    });
+
     const weaknessCardHeight = await page.evaluate(() => {
-      const heading = Array.from(document.querySelectorAll('h2')).find((h) =>
-        (h.textContent || '').includes('テーマ別の弱点'),
-      );
-      const sec = heading?.closest('section');
+      const sec = document.querySelector<HTMLElement>('[data-testid="theme-weakness-card"]');
       return sec ? sec.getBoundingClientRect().height : 0;
     });
     expect(weaknessCardHeight).toBeGreaterThan(0);
-    expect(weaknessCardHeight).toBeLessThanOrEqual(620);
-    await auditScreen(page, vp, 'scale_heavy_analytics_360', collector);
+    expect(weaknessCardHeight).toBeLessThanOrEqual(680);
+
+    // Test interactive book filtering: expand themes -> switch book -> verify collapse reset, count update, search persistence, and scoped quiz launch
+    const expandAllBtn = page
+      .getByTestId('theme-weakness-card')
+      .getByRole('button', { name: /すべて見る/ });
+    if (await expandAllBtn.isVisible()) {
+      await expandAllBtn.click();
+      await waitForUiSettled(page);
+      await expect(
+        page.getByTestId('theme-weakness-card').getByRole('button', { name: '上位5件に戻す' }),
+      ).toBeVisible();
+    }
+
+    // Read all-books shared theme question count (should be 4問: 2 from heavy_b1 + 2 from heavy_b2)
+    const sharedThemeBtnAll = page
+      .getByTestId('theme-weakness-card')
+      .getByRole('button', { name: /共通テーマ：速度論と平衡/ });
+    await expect(sharedThemeBtnAll).toContainText('4問');
+
+    // Switch book filter to heavy_b1 -> collapse resets, shared theme shows ONLY 2問 (heavy_b1 only)
+    await bookFilter.selectOption('heavy_b1');
+    await waitForUiSettled(page);
+    await expect(
+      page.getByTestId('theme-weakness-card').getByRole('button', { name: '上位5件に戻す' }),
+    ).toHaveCount(0);
+    const sharedThemeBtnB1 = page
+      .getByTestId('theme-weakness-card')
+      .getByRole('button', { name: /共通テーマ：速度論と平衡/ });
+    await expect(sharedThemeBtnB1).toContainText('2問');
+
+    // Search persistence: even if a filtered book has <= 8 themes, search box remains visible while query is entered
+    await bookFilter.selectOption('all');
+    await waitForUiSettled(page);
+    const themeSearchInput = page.getByLabel('テーマを検索');
+    await expect(themeSearchInput).toBeVisible();
+    await themeSearchInput.fill('共通テーマ');
+    await waitForUiSettled(page);
+    await bookFilter.selectOption('heavy_b2');
+    await waitForUiSettled(page);
+    await expect(page.getByLabel('テーマを検索')).toBeVisible();
+    await page.getByLabel('テーマを検索').fill('');
+    await waitForUiSettled(page);
+
+    // Launch weakness quiz while filtered to heavy_b2 -> must contain ONLY 2 questions from heavy_b2!
+    await page
+      .getByTestId('theme-weakness-card')
+      .getByRole('button', { name: /共通テーマ：速度論と平衡/ })
+      .click();
+    await expect(page.getByText('1 / 2')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/統計熱力学 第1単元/)).toBeVisible();
+    // Exit quiz back to Analytics
+    await page.getByRole('button', { name: '演習を終了' }).click();
+    await page.getByRole('button', { name: '終了する' }).click();
+    await waitForUiSettled(page);
+    await expect(page.getByText('テーマ別の弱点')).toBeVisible();
+
+    // Verify 99時間59分 (worst-case 2-part duration width) also passes 360px single-line KPI audit!
+    await page.evaluate(async () => {
+      const openReq = indexedDB.open('StudyShelfStudioDB');
+      const db: IDBDatabase = await new Promise((resolve, reject) => {
+        openReq.onsuccess = () => resolve(openReq.result);
+        openReq.onerror = () => reject(openReq.error);
+      });
+      const tx = db.transaction(['dailyStats'], 'readwrite');
+      const store = tx.objectStore('dailyStats');
+      const all: Array<Record<string, unknown>> = await new Promise((resolve, reject) => {
+        const req = store.getAll();
+        req.onsuccess = () => resolve(req.result as Array<Record<string, unknown>>);
+        req.onerror = () => reject(req.error);
+      });
+      const targetMs = (99 * 60 + 59) * 60_000;
+      all.forEach((rec, i) => {
+        store.put({ ...rec, studyTimeMs: i === 0 ? targetMs : 0 });
+      });
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    });
+    await page.reload({ waitUntil: 'networkidle' });
+    await page
+      .locator('nav[aria-label="ボトムナビゲーション"] button')
+      .filter({ hasText: '分析' })
+      .first()
+      .click();
+    await waitForUiSettled(page);
+    await expect(page.getByTestId('kpi-strip')).toContainText('99');
+    await expect(page.getByTestId('kpi-strip')).toContainText('59');
+    await auditScreen(page, vp, 'scale_heavy_analytics_99h59m_360', collector);
+
+    // Restore 125時間40分 -> 125時間 for Dark & Desktop screenshots
+    await page.evaluate(async () => {
+      const openReq = indexedDB.open('StudyShelfStudioDB');
+      const db: IDBDatabase = await new Promise((resolve, reject) => {
+        openReq.onsuccess = () => resolve(openReq.result);
+        openReq.onerror = () => reject(openReq.error);
+      });
+      const tx = db.transaction(['dailyStats'], 'readwrite');
+      const store = tx.objectStore('dailyStats');
+      const all: Array<Record<string, unknown>> = await new Promise((resolve, reject) => {
+        const req = store.getAll();
+        req.onsuccess = () => resolve(req.result as Array<Record<string, unknown>>);
+        req.onerror = () => reject(req.error);
+      });
+      const targetMs = (125 * 60 + 40) * 60_000;
+      all.forEach((rec, i) => {
+        store.put({ ...rec, studyTimeMs: i === 0 ? targetMs : 0 });
+      });
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    });
+    await page.reload({ waitUntil: 'networkidle' });
+    await page
+      .locator('nav[aria-label="ボトムナビゲーション"] button')
+      .filter({ hasText: '分析' })
+      .first()
+      .click();
+    await waitForUiSettled(page);
+    await expect(page.getByTestId('kpi-strip')).toContainText('125');
+
+    // Switch to Dark Mode on 360px and audit + capture heavy analytics
+    await page.getByRole('button', { name: /設定・同期/ }).click();
+    await waitForUiSettled(page);
+    await page.getByRole('button', { name: 'ダーク' }).click();
+    await expect
+      .poll(async () => page.evaluate(() => document.documentElement.classList.contains('dark')))
+      .toBe(true);
+    await page
+      .locator('nav[aria-label="ボトムナビゲーション"] button')
+      .filter({ hasText: '分析' })
+      .first()
+      .click();
+    await waitForUiSettled(page);
+    await auditScreen(page, vp, 'scale_heavy_analytics_dark_360', collector, {
+      screenshotName: 'scale_heavy_analytics_dark',
+    });
+
+    // Resize to Desktop 1280x800 (Dark then Light) and audit + capture heavy analytics
+    const desktopVp: ViewportSpec = {
+      id: 'desktop_1280',
+      width: 1280,
+      height: 800,
+      captureScreenshots: true,
+    };
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await waitForUiSettled(page);
+    await auditScreen(page, desktopVp, 'scale_heavy_analytics_dark_1280', collector, {
+      screenshotName: 'scale_heavy_analytics_dark',
+    });
+
+    await page.getByRole('button', { name: /設定・同期/ }).click();
+    await waitForUiSettled(page);
+    await page.getByRole('button', { name: 'ライト' }).click();
+    await expect
+      .poll(async () => page.evaluate(() => document.documentElement.classList.contains('dark')))
+      .toBe(false);
+    await page
+      .locator('aside[aria-label="メインナビゲーション"] button')
+      .filter({ hasText: '分析・ツール' })
+      .first()
+      .click();
+    await waitForUiSettled(page);
+    await auditScreen(page, desktopVp, 'scale_heavy_analytics_light_1280', collector, {
+      screenshotName: 'scale_heavy_analytics_light',
+    });
+
+    // Verify auto-fallback to 'all' when currently selected book is soft-deleted,
+    // and dropdown disappears completely once <= 1 active book remains
+    await page.getByTestId('weakness-book-filter').selectOption('heavy_b3');
+    await expect(page.getByTestId('weakness-book-filter')).toHaveValue('heavy_b3');
+    await page.evaluate(async () => {
+      const now = Date.now();
+      const openReq = indexedDB.open('StudyShelfStudioDB');
+      const db: IDBDatabase = await new Promise((resolve, reject) => {
+        openReq.onsuccess = () => resolve(openReq.result);
+        openReq.onerror = () => reject(openReq.error);
+      });
+      const tx = db.transaction(['books'], 'readwrite');
+      const bookStore = tx.objectStore('books');
+      const b3: Record<string, unknown> | undefined = await new Promise((resolve, reject) => {
+        const r = bookStore.get('heavy_b3');
+        r.onsuccess = () => resolve(r.result as Record<string, unknown> | undefined);
+        r.onerror = () => reject(r.error);
+      });
+      if (b3) {
+        bookStore.put({ ...b3, deletedAt: now, updatedAt: now });
+      }
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    });
+    await page.reload({ waitUntil: 'networkidle' });
+    await page
+      .locator('aside[aria-label="メインナビゲーション"] button')
+      .filter({ hasText: '分析・ツール' })
+      .first()
+      .click();
+    await waitForUiSettled(page);
+    await expect(page.getByTestId('weakness-book-filter')).toHaveValue('all', { timeout: 5_000 });
+    const remainingOptions = await page
+      .getByTestId('weakness-book-filter')
+      .locator('option')
+      .allInnerTexts();
+    expect(remainingOptions).toHaveLength(3); // 'すべての教材' + 2 remaining books
 
     // Gate 5c: BookDetail on heavy book with p.1-12 raw page_range -> zero p.p.1-12!
+    await page.setViewportSize({ width: 360, height: 800 });
+    await waitForUiSettled(page);
     await page
       .locator('nav[aria-label="ボトムナビゲーション"] button')
       .filter({ hasText: '本棚' })
@@ -1924,6 +2329,10 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
           (s, r) => s + (r.heatmapViolations?.length ?? 0),
           0,
         ),
+        kpiViolationCount: mergedResults.reduce(
+          (s, r) => s + (r.kpiViolations?.length ?? 0),
+          0,
+        ),
         katexErrorCount: mergedResults.reduce((s, r) => s + r.katexErrors, 0),
         brokenSvgCount: mergedResults.reduce((s, r) => s + r.brokenSvgs.length, 0),
         consoleErrorCount: mergedResults.reduce((s, r) => s + r.consoleErrors.length, 0),
@@ -1971,6 +2380,9 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       }
       for (const item of r.heatmapViolations ?? []) {
         failures.push(`${tag} Heatmap: ${item}`);
+      }
+      for (const item of r.kpiViolations ?? []) {
+        failures.push(`${tag} KPI: ${item}`);
       }
       if (r.katexErrors > 0) {
         failures.push(`${tag} KaTeX errors: ${r.katexErrors}`);

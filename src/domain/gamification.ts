@@ -350,31 +350,71 @@ export function computeUnitMastery(params: {
 }
 
 // ============================================================================
-// Study Duration Formatting (Sub-Minute Support)
+// KPI Number & Study Duration Formatting (Multi-Digit Safe + Sub-Minute Support)
 // ============================================================================
+
+/**
+ * Formats non-negative integer KPI counts with comma grouping (e.g. 12345 -> "12,345").
+ */
+export function formatKpiCount(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0';
+  return Math.floor(value).toLocaleString('en-US');
+}
+
+export interface StudyDurationPart {
+  value: string;
+  unit: '秒' | '分' | '時間';
+}
+
+/**
+ * Splits accumulated study time (in milliseconds) into structured numeric + Japanese unit parts
+ * so UI components can style digits and units cleanly without ever wrapping at 360px width.
+ * - <= 0 ms: "0分"
+ * - 1 ms .. < 60 s: "<N>秒" (never misreports active sub-minute study as "0分")
+ * - 1 min .. < 60 min: "<M>分"
+ * - 1 h .. < 100 h: "<H>時間<M>分" (or "<H>時間" when exact hour)
+ * - >= 100 h: "<H>時間" (omits minutes and adds comma grouping for >= 1,000 h)
+ */
+export function formatStudyDurationParts(durationMs: number): StudyDurationPart[] {
+  if (!Number.isFinite(durationMs) || durationMs <= 0) {
+    return [{ value: '0', unit: '分' }];
+  }
+
+  if (durationMs < 60_000) {
+    const seconds = Math.max(1, Math.round(durationMs / 1000));
+    if (seconds >= 60) return [{ value: '1', unit: '分' }];
+    return [{ value: String(seconds), unit: '秒' }];
+  }
+
+  const totalMinutes = Math.round(durationMs / 60_000);
+  if (totalMinutes < 60) {
+    return [{ value: String(totalMinutes), unit: '分' }];
+  }
+
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours >= 100) {
+    return [{ value: hours.toLocaleString('en-US'), unit: '時間' }];
+  }
+
+  return minutes > 0
+    ? [
+        { value: String(hours), unit: '時間' },
+        { value: String(minutes), unit: '分' },
+      ]
+    : [{ value: String(hours), unit: '時間' }];
+}
 
 /**
  * Formats accumulated study time (in milliseconds) into a clear Japanese duration string.
  * - <= 0 ms: "0分"
  * - 1 ms .. < 60 s: "<N>秒" (never misreports active sub-minute study as "0分")
  * - 1 min .. < 60 min: "<M>分"
- * - >= 60 min: "<H>時間<M>分" (or "<H>時間" when exact hour)
+ * - 1 h .. < 100 h: "<H>時間<M>分" (or "<H>時間" when exact hour)
+ * - >= 100 h: "<H>時間" (omits minutes so 360px KPI cards never wrap or overflow)
  */
 export function formatStudyDuration(durationMs: number): string {
-  if (!Number.isFinite(durationMs) || durationMs <= 0) return '0分';
-
-  if (durationMs < 60_000) {
-    const seconds = Math.max(1, Math.round(durationMs / 1000));
-    if (seconds >= 60) return '1分';
-    return `${seconds}秒`;
-  }
-
-  const totalMinutes = Math.round(durationMs / 60_000);
-  if (totalMinutes < 60) {
-    return `${totalMinutes}分`;
-  }
-
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  return minutes > 0 ? `${hours}時間${minutes}分` : `${hours}時間`;
+  return formatStudyDurationParts(durationMs)
+    .map((part) => `${part.value}${part.unit}`)
+    .join('');
 }

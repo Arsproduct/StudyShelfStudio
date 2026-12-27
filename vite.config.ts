@@ -5,13 +5,33 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 const basePath = process.env.VITE_BASE_PATH || '/';
 
+function formatJstBuildTime(date: Date): string {
+  const jst = new Date(date.getTime() + 9 * 60 * 60 * 1000);
+  const y = jst.getUTCFullYear();
+  const m = String(jst.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(jst.getUTCDate()).padStart(2, '0');
+  const hh = String(jst.getUTCHours()).padStart(2, '0');
+  const mm = String(jst.getUTCMinutes()).padStart(2, '0');
+  return `${y}-${m}-${d} ${hh}:${mm}`;
+}
+
+const appVersion = '3.1.0';
+const buildTimeJst = formatJstBuildTime(new Date());
+const appVersionLabel = `v3.1 (${buildTimeJst})`;
+
 export default defineConfig({
   base: basePath,
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+    __APP_BUILD_TIME__: JSON.stringify(buildTimeJst),
+    __APP_VERSION_LABEL__: JSON.stringify(appVersionLabel),
+  },
   plugins: [
     react(),
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: 'auto',
       includeAssets: ['icon.svg'],
       manifest: {
         name: 'StudyShelf Studio',
@@ -48,21 +68,28 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (!id.includes('node_modules')) return undefined;
-          if (id.includes('katex')) return 'katex';
-          if (
-            id.includes('dexie') ||
-            id.includes('zustand') ||
-            id.includes('zod')
-          ) {
-            return 'data';
+          if (id.includes('node_modules')) {
+            if (id.includes('katex')) return 'katex';
+            if (id.includes('lucide-react')) return 'icons';
+            if (
+              id.includes('dexie') ||
+              id.includes('zustand') ||
+              id.includes('zod')
+            ) {
+              return 'data';
+            }
+            if (id.includes('react') || id.includes('motion')) {
+              return 'vendor';
+            }
+            return undefined;
           }
           if (
-            id.includes('react') ||
-            id.includes('motion') ||
-            id.includes('lucide-react')
+            id.includes('/src/storage/') ||
+            id.includes('\\src\\storage\\') ||
+            id.includes('/src/workflow/') ||
+            id.includes('\\src\\workflow\\')
           ) {
-            return 'vendor';
+            return 'app-core';
           }
           return undefined;
         },

@@ -199,7 +199,7 @@ export function ImportConfirmModal({
       setWorkingUnit(null);
       setDetected({
         kind: 'error',
-        error: '入力データが空です。JSONまたはチャット出力を指定してください。',
+        error: '入力データが空です。教材ファイルまたはJSONを指定してください。',
       });
       return;
     }
@@ -340,7 +340,15 @@ export function ImportConfirmModal({
     hapticTap();
     const res = runOneTapAutoFix(workingUnit);
     setWorkingUnit(res.fixedUnit);
-    setAutoFixNotes(res.appliedFixes.map((a) => `${a.target}: ${a.description}`));
+    setAutoFixNotes(
+      res.appliedFixes.map((a) =>
+        a.description
+          .replace(/source_metrics/g, '集計情報')
+          .replace(/difficulty_band/g, '難易度帯')
+          .replace(/unit\.page_range/g, 'ページ範囲')
+          .replace(/source_page/g, '出典ページ'),
+      ),
+    );
     if (res.appliedFixes.length > 0) {
       pushToast(
         `${res.appliedFixes.length}件を自動修復しました（品質スコア ${res.beforeReport.score} → ${res.afterReport.score}点）`,
@@ -568,7 +576,7 @@ export function ImportConfirmModal({
                     {detected.kind === 'backup_v3' && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-success-soft text-success border border-success/30">
                         <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                        SHA-256 検証済 ({detected.checksumShort}…)
+                        データ整合性チェック済み
                       </span>
                     )}
                   </div>
@@ -620,7 +628,7 @@ export function ImportConfirmModal({
                     >
                       <div className="text-xs font-bold">完全復元（既存データ置換え）</div>
                       <div className="text-[11px] opacity-85 mt-0.5">
-                        現在の状態を事前スナップショット保存してから置換
+                        現在の状態を自動保存してから置換します
                       </div>
                     </button>
                     <button
@@ -669,9 +677,6 @@ export function ImportConfirmModal({
                       <h3 className="text-base font-bold text-ink mt-1">
                         {workingUnit.unit.title}
                       </h3>
-                      <div className="text-[11px] text-ink-muted mt-0.5 font-mono truncate">
-                        book_id: {workingUnit.book.book_id} · unit_id: {workingUnit.unit.unit_id}
-                      </div>
                     </div>
                     <div className="flex items-center gap-2 text-xs font-bold tabular-nums shrink-0">
                       <span className="px-2.5 py-1 rounded-lg bg-surface border border-border text-ink">
@@ -686,7 +691,7 @@ export function ImportConfirmModal({
                   {detected.cleanerFixes.length > 0 && (
                     <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-success">
                       <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span className="font-semibold">クレンジング自動適用:</span>
+                      <span className="font-semibold">データの自動整形:</span>
                       {detected.cleanerFixes.map((fix) => (
                         <span
                           key={fix}
@@ -721,7 +726,7 @@ export function ImportConfirmModal({
                       <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
                       <div className="min-w-0">
                         <div className="text-xs sm:text-sm font-bold">
-                          重複単元ガード：同一 unit_id の単元が既に登録されています
+                          同じ単元がすでに登録されています
                         </div>
                         <p className="text-xs opacity-90 mt-0.5">
                           既存単元「{existingMatch.unit.data.unit.title}」（
@@ -825,7 +830,7 @@ export function ImportConfirmModal({
                         </div>
                         <p className="leading-relaxed opacity-90">
                           {!auditStatus.isIndependentBlind
-                            ? '作問履歴を見ない独立ブラインド査読（independent_blind）が未実施です。'
+                            ? '独立査読が未実施のデータです。'
                             : `未合格項目: ${auditStatus.failedLabels.join(' / ')}`}
                         </p>
                       </div>
@@ -930,16 +935,19 @@ export function ImportConfirmModal({
                                         {iss.questionId ?? iss.cardId}
                                       </span>
                                     )}
-                                    <span className="text-[10px] font-mono text-ink-muted">
-                                      {iss.ruleId}
-                                    </span>
                                     {iss.autoFixable && (
                                       <span className="text-[10px] font-bold text-brand bg-brand-soft px-1.5 py-0.5 rounded">
                                         自動修復可
                                       </span>
                                     )}
                                   </div>
-                                  <p className="text-ink leading-snug">{iss.message}</p>
+                                  <p className="text-ink leading-snug">
+                                    {iss.message
+                                      .replace(/source_metrics/g, '集計情報')
+                                      .replace(/difficulty_band/g, '難易度帯')
+                                      .replace(/concept_tag/g, 'テーマ')
+                                      .replace(/prompt_html/g, '問題文')}
+                                  </p>
                                 </div>
                               </div>
                             );
@@ -956,10 +964,10 @@ export function ImportConfirmModal({
                     <div className="space-y-1">
                       <div className="text-xs sm:text-sm font-bold text-ink flex items-center gap-1.5">
                         <Sparkles className="h-4 w-4 text-brand shrink-0" aria-hidden="true" />
-                        <span>残存NG問題のピンポイント修正 ＆ パッチ自動差し替え</span>
+                        <span>指摘問題の修正と差し替え</span>
                       </div>
-                      <p className="text-xs text-ink-muted leading-relaxed">
-                        ①修正プロンプトをチャットAIへ貼り付け → ②返ってきた修正パッチJSONを下に貼るだけで、該当問題だけを安全に差し替えて再検品します。
+                      <p className="text-xs text-ink-muted leading-relaxed text-pretty">
+                        ①修正プロンプトをAIへ送る → ②返ってきた修正データを下に貼ると、該当問題だけを差し替えて再チェックします。
                       </p>
                     </div>
 
@@ -1001,7 +1009,7 @@ export function ImportConfirmModal({
                           htmlFor="repair-patch-textarea"
                           className="text-xs font-bold text-ink"
                         >
-                          修正パッチJSON（問題配列 または &#123;&quot;questions&quot;: [...]&#125;）
+                          修正データ（JSON）
                         </label>
                         <button
                           type="button"

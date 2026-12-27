@@ -98,14 +98,17 @@ export function TierBadge({
   const iconSizeClass =
     size === 'sm' ? 'h-3 w-3' : size === 'lg' ? 'h-4.5 w-4.5' : 'h-3.5 w-3.5';
 
+  const displayLabel = tier === 'Unranked' ? def.labelJa : tier;
+  const shouldShowJapanese = showJapanese && tier !== 'Unranked';
+
   return (
     <span
       className={`inline-flex items-center font-semibold rounded-full border tracking-tight whitespace-nowrap ${style.containerClass} ${sizeClass} ${className}`}
     >
       <Icon className={`${iconSizeClass} shrink-0 ${style.iconClass}`} aria-hidden="true" />
-      <span>{tier}</span>
-      {showJapanese && (
-        <span className="opacity-75 font-medium text-[0.88em]">({def.labelJa})</span>
+      <span>{displayLabel}</span>
+      {shouldShowJapanese && (
+        <span className="opacity-75 font-medium text-[0.88em]">（{def.labelJa}）</span>
       )}
     </span>
   );

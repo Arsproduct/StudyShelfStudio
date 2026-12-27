@@ -169,7 +169,7 @@ export function MaterialWorkflowScreen() {
   };
 
   return (
-    <div className="px-4 pt-4 pb-nav-safe sm:px-6 sm:pt-6 max-w-4xl mx-auto space-y-5">
+    <div className="px-4 pt-4 pb-nav-safe sm:px-6 sm:pt-6 max-w-3xl mx-auto space-y-5">
       {/* Header */}
       <header className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -207,18 +207,18 @@ export function MaterialWorkflowScreen() {
         </button>
       </header>
 
-      {/* Primary Section 1: File Import & Drag-and-Drop (Optimized for output_units/) */}
+      {/* Primary Section 1: File Import & Drag-and-Drop */}
       <motion.section
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
         className="card-editorial rounded-2xl p-4 sm:p-5 space-y-3.5"
       >
         <div className="space-y-1">
-          <h2 className="text-sm sm:text-base font-bold text-ink">
-            ファイルから読み込む（おすすめ）
+          <h2 className="text-sm sm:text-base font-bold text-ink text-balance">
+            ファイルから読み込む
           </h2>
-          <p className="text-xs text-ink-muted leading-relaxed">
-            Antigravity で作成した <code className="font-mono">output_units/</code> の教材 JSON ファイルや、バックアップファイルをそのまま取り込めます。複数ファイルの一括読み込みにも対応しています。
+          <p className="text-xs text-ink-muted leading-relaxed text-pretty">
+            教材の JSON ファイルやバックアップファイルを読み込みます。複数まとめて選ぶこともできます。
           </p>
         </div>
 
@@ -235,7 +235,7 @@ export function MaterialWorkflowScreen() {
               void handleFilesSelected(e.dataTransfer.files);
             }
           }}
-          className={`rounded-2xl border-2 border-dashed p-6 text-center transition-colors space-y-3 ${
+          className={`rounded-2xl border-2 border-dashed p-5 sm:p-6 text-center transition-colors space-y-3 ${
             isDragging
               ? 'border-brand bg-brand-soft/60'
               : 'border-border-strong bg-elevated/60 hover:border-brand/50'
@@ -245,11 +245,11 @@ export function MaterialWorkflowScreen() {
             <Upload className="h-5 w-5" aria-hidden="true" />
           </div>
           <div className="space-y-1">
-            <div className="text-sm font-bold text-ink">
-              .json ファイルをドロップ、または選択
+            <div className="text-sm font-bold text-ink text-balance">
+              JSON ファイルをドロップまたは選択
             </div>
-            <p className="text-xs text-ink-muted">
-              1ファイル選択で品質チェック画面が開きます。複数選ぶとまとめて一括取り込みできます。
+            <p className="text-xs text-ink-muted text-pretty">
+              1件で品質確認画面が開き、複数選ぶと一括取り込みできます。
             </p>
           </div>
           <input
@@ -271,10 +271,10 @@ export function MaterialWorkflowScreen() {
               playTapSound();
               fileInputRef.current?.click();
             }}
-            className="min-h-[46px] px-5 rounded-xl bg-brand hover:bg-brand-hover text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 shadow-xs transition-colors"
+            className="w-full sm:w-auto sm:min-w-[180px] min-h-[48px] px-5 rounded-xl bg-brand hover:bg-brand-hover text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 shadow-xs transition-colors"
           >
             <FileJson2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>ファイルを選択（複数可）</span>
+            <span>ファイルを選択</span>
           </button>
         </div>
 
@@ -370,31 +370,31 @@ export function MaterialWorkflowScreen() {
         transition={{ delay: 0.04 }}
         className="card-editorial rounded-2xl p-4 sm:p-5 space-y-3.5"
       >
-        <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-bold text-ink">
+            <h2 className="text-sm sm:text-base font-bold text-ink text-balance">
               テキストを貼り付けて取り込む
             </h2>
-            <p className="text-xs text-ink-muted mt-0.5 leading-relaxed">
-              コピーした教材 JSON をそのまま貼り付けできます。前後の説明文や余計な記号があっても自動で整形し、旧版（v2.0.0）データも無損失で変換します。
+            <p className="text-xs text-ink-muted mt-0.5 leading-relaxed text-pretty">
+              コピーした教材データをそのまま貼り付けられます。旧版データも自動で変換します。
             </p>
           </div>
           <button
             type="button"
             onClick={() => void handleReadClipboard()}
-            className="min-h-[44px] px-4 rounded-xl border border-brand/40 bg-brand-soft hover:bg-brand/15 text-brand text-xs font-bold inline-flex items-center gap-1.5 transition-colors shrink-0"
+            className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl border border-brand/40 bg-brand-soft hover:bg-brand/15 text-brand text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors shrink-0 whitespace-nowrap"
           >
             <Clipboard className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>クリップボードから読み込み</span>
           </button>
         </div>
 
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           <label
             htmlFor="workflow-paste-area"
-            className="text-xs font-semibold text-ink-muted block"
+            className="text-xs font-semibold text-ink-muted block text-pretty"
           >
-            下の欄に貼り付け（ペーストすると自動で品質チェック画面が開きます）
+            下の欄に貼り付けると確認画面が自動で開きます
           </label>
           <textarea
             id="workflow-paste-area"
@@ -409,15 +409,15 @@ export function MaterialWorkflowScreen() {
               }
             }}
             rows={5}
-            placeholder='{ "schema_version": "3.0.0", ... } の教材 JSON をここに貼り付け...'
+            placeholder="教材データ（JSON）をここに貼り付け..."
             className="w-full rounded-xl border border-border bg-elevated p-3 text-xs font-mono text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand"
           />
-          <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-between gap-2">
             <button
               type="button"
               disabled={!pasteInput.trim()}
               onClick={() => setPasteInput('')}
-              className="min-h-[44px] px-3 rounded-xl border border-border bg-surface text-xs font-semibold text-ink-muted hover:text-ink disabled:opacity-40"
+              className="min-h-[44px] px-3.5 rounded-xl border border-border bg-surface text-xs font-semibold text-ink-muted hover:text-ink disabled:opacity-40"
             >
               入力をクリア
             </button>
@@ -425,10 +425,10 @@ export function MaterialWorkflowScreen() {
               type="button"
               disabled={!pasteInput.trim()}
               onClick={() => openModalWithRawText(pasteInput, 'テキスト入力')}
-              className="min-h-[44px] px-4 rounded-xl bg-brand hover:bg-brand-hover disabled:opacity-40 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+              className="min-h-[44px] px-4 rounded-xl bg-brand hover:bg-brand-hover disabled:opacity-40 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
             >
               <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>内容を確認して取り込む</span>
+              <span>確認して取り込む</span>
             </button>
           </div>
         </div>
@@ -441,9 +441,11 @@ export function MaterialWorkflowScreen() {
             <BookOpen className="h-5 w-5" aria-hidden="true" />
           </div>
           <div className="min-w-0 space-y-0.5">
-            <div className="text-sm font-bold text-ink">新しい教材をこれから作る場合</div>
-            <p className="text-xs text-ink-muted leading-relaxed">
-              <code className="font-mono">incoming_units/</code> に画像・資料を置き、使い方ガイドの定型プロンプトを Antigravity へ送るだけで、独立査読済みの教材 JSON が <code className="font-mono">output_units/</code> に完成します。
+            <div className="text-sm font-bold text-ink text-balance">
+              新しい教材を作るには
+            </div>
+            <p className="text-xs text-ink-muted leading-relaxed text-pretty">
+              作成手順と定型プロンプトは使い方ガイドで確認できます。
             </p>
           </div>
         </div>
@@ -453,9 +455,9 @@ export function MaterialWorkflowScreen() {
             playTapSound();
             openGuide('materials');
           }}
-          className="min-h-[44px] px-4 rounded-xl border border-border bg-elevated hover:border-brand/50 text-ink hover:text-brand text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+          className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl border border-border bg-elevated hover:border-brand/50 text-ink hover:text-brand text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors whitespace-nowrap"
         >
-          <span>作り方・定型プロンプトを見る</span>
+          <span>作り方ガイドを見る</span>
           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </section>

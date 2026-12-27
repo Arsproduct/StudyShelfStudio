@@ -13,7 +13,11 @@ import {
 } from 'lucide-react';
 import { db } from '../../storage/db';
 import { DEFAULT_APP_SETTINGS } from '../../domain/schema';
-import { buildReviewQueue } from '../../domain/fsrs';
+import {
+  buildReviewQueue,
+  collectActiveQuestionIds,
+  filterActiveReviewCards,
+} from '../../domain/fsrs';
 import { useAppStore, type TabId } from '../../store/useAppStore';
 import { SyncStatusBadge } from './SyncStatusBadge';
 
@@ -37,12 +41,16 @@ export function BottomNav() {
   const openWorkflow = useAppStore((s) => s.openWorkflow);
 
   const dueCount = useLiveQuery(async () => {
-    const [cards, settingsRec] = await Promise.all([
+    const [books, units, cards, settingsRec] = await Promise.all([
+      db.books.toArray(),
+      db.units.toArray(),
       db.reviewCards.toArray(),
       db.settings.get('app'),
     ]);
+    const activeQuestionIds = collectActiveQuestionIds(books, units);
+    const activeCards = filterActiveReviewCards(cards, activeQuestionIds);
     const settings = settingsRec?.value ?? DEFAULT_APP_SETTINGS;
-    const queued = buildReviewQueue(cards, Date.now(), {
+    const queued = buildReviewQueue(activeCards, Date.now(), {
       mode: settings.reviewQueueMode,
       limit: 999,
       targetRetention: settings.targetRetention,
@@ -69,7 +77,7 @@ export function BottomNav() {
               StudyShelf Studio
             </div>
             <div className="text-[11px] font-medium text-ink-muted truncate">
-              スマート学習プラットフォーム
+              個人向け学習プラットフォーム
             </div>
           </div>
         </div>

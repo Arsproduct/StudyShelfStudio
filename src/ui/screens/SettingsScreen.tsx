@@ -94,6 +94,11 @@ import { QrCodeSvg } from '../components/QrCodeSvg';
 import { ImportConfirmModal } from '../modals/ImportConfirmModal';
 import { playCorrectSound, playTapSound } from '../../platform/sound';
 import { hapticSuccess, hapticTap } from '../../platform/haptics';
+import { formatTtsRate } from '../../platform/tts';
+import {
+  APP_VERSION_LABEL,
+  forceRefreshAppCacheSafely,
+} from '../../platform/pwaUpdate';
 
 export interface SettingsScreenProps {
   initialTab?: SettingsTabId;
@@ -258,6 +263,24 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
   const [editBookShortTitle, setEditBookShortTitle] = useState('');
   const [editBookColor, setEditBookColor] = useState('#1D4ED8');
   const [confirmDeleteBookId, setConfirmDeleteBookId] = useState<string | null>(null);
+  const [refreshingCache, setRefreshingCache] = useState(false);
+
+  const handleCheckLatestVersion = async () => {
+    if (refreshingCache) return;
+    playTapSound();
+    hapticTap();
+    setRefreshingCache(true);
+    const res = await forceRefreshAppCacheSafely();
+    if (!res.ok) {
+      setRefreshingCache(false);
+      pushToast(
+        res.reason === 'offline'
+          ? 'オフラインのため更新を確認できません。通信環境のある場所で再度お試しください'
+          : '更新の確認に失敗しました。ページを再読み込みしてください',
+        'warning',
+      );
+    }
+  };
 
   // Hydrate sync form once from Dexie; collapse connection form automatically when already configured
   useEffect(() => {
@@ -618,7 +641,7 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
         : 'オフ（この端末のみに保存）';
 
   return (
-    <div className="px-4 pt-4 pb-nav-safe sm:px-6 sm:pt-6 max-w-4xl mx-auto space-y-5">
+    <div className="px-4 pt-4 pb-nav-safe sm:px-6 sm:pt-6 max-w-3xl mx-auto space-y-5">
       {/* Header */}
       <header className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -658,34 +681,34 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
 
       {/* 7-Day Backup Reminder Banner */}
       {showBackupReminder && (
-        <section className="rounded-2xl border border-warning/40 bg-warning-soft p-4 flex items-start justify-between gap-3 flex-wrap">
+        <section className="rounded-2xl border border-warning/40 bg-warning-soft p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-2.5 text-warning min-w-0 flex-1">
             <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
             <div className="min-w-0">
-              <div className="text-xs sm:text-sm font-bold">
-                7日以上バックアップ・同期が実行されていません
+              <div className="text-xs sm:text-sm font-bold text-balance">
+                7日以上バックアップが未実行です
               </div>
-              <p className="text-xs opacity-90 mt-0.5 leading-relaxed">
-                端末データの万一の消去に備え、クラウド同期を設定するか、バックアップを書き出しておきましょう。
+              <p className="text-xs opacity-90 mt-0.5 leading-relaxed text-pretty">
+                クラウド同期を設定するか、バックアップを書き出しておきましょう。
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => void handleExportFullBackup()}
-            className="min-h-[44px] px-3.5 rounded-xl bg-warning text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+            className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl bg-warning text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
           >
-            <Download className="h-4 w-4" aria-hidden="true" />
+            <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>今すぐ書き出す</span>
           </button>
         </section>
       )}
 
-      {/* 3-Category Tab Bar (学習・表示 / 同期・データ / 教材管理) */}
+      {/* 3-Category Tab Bar (Zero truncation at 360px) */}
       <div
         role="tablist"
         aria-label="設定カテゴリ"
-        className="grid grid-cols-3 gap-2"
+        className="grid grid-cols-3 gap-1.5 sm:gap-2"
       >
         {(
           [
@@ -706,14 +729,14 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
                 playTapSound();
                 setActiveTab(tab.id);
               }}
-              className={`min-h-[46px] px-2 sm:px-3 rounded-xl border text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+              className={`min-h-[44px] px-1.5 sm:px-3 rounded-xl border text-[11px] sm:text-sm font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap ${
                 active
                   ? 'bg-brand text-white border-brand shadow-xs'
                   : 'bg-surface border-border text-ink-muted hover:text-ink hover:border-border-strong'
               }`}
             >
-              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="truncate">{tab.label}</span>
+              <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" aria-hidden="true" />
+              <span>{tab.label}</span>
             </button>
           );
         })}
@@ -728,8 +751,8 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
             <h2 className="text-sm sm:text-base font-bold text-ink">
               表示・操作・学習ペース設定
             </h2>
-            <p className="text-xs text-ink-muted mt-0.5">
-              毎日の学習テンポや見やすさを好みに合わせて調整できます
+            <p className="text-xs text-ink-muted mt-0.5 text-pretty">
+              学習ペースや見やすさを調整できます
             </p>
           </div>
 
@@ -757,7 +780,7 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
                     aria-pressed={active}
                     className={`min-h-[44px] px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
                       active
-                        ? 'bg-brand-soft border-brand text-brand'
+                        ? 'bg-brand-soft dark:bg-slate-700 border-brand dark:border-slate-500/70 text-brand dark:text-white'
                         : 'bg-elevated border-border text-ink-muted hover:text-ink'
                     }`}
                   >
@@ -826,8 +849,8 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
                   <Vibrate className="h-4 w-4 text-brand shrink-0" aria-hidden="true" />
                   <span>操作時の振動</span>
                 </div>
-                <p className="text-[11px] text-ink-muted mt-0.5 leading-snug">
-                  正誤判定やボタン操作の軽い振動フィードバック
+                <p className="text-[11px] text-ink-muted mt-0.5 leading-snug text-pretty">
+                  正誤や操作時に軽く振動します
                 </p>
               </div>
               <button
@@ -885,7 +908,7 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
                         : 'bg-elevated border-border text-ink-muted hover:text-ink'
                     }`}
                   >
-                    {rate}x
+                    {formatTtsRate(rate)}
                   </button>
                 );
               })}
@@ -965,8 +988,11 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
                   <h2 className="text-sm sm:text-base font-bold text-ink">
                     クラウド同期（スマホ ⇄ PC）
                   </h2>
-                  <p className="text-xs text-ink-muted mt-0.5">
-                    {providerSummaryText} · 最終同期: {formatDateTime(syncStatus.lastSyncedAt)}
+                  <p className="text-xs text-ink-muted mt-0.5 text-pretty">
+                    {providerSummaryText}
+                    {provider !== 'none'
+                      ? ` · 最終同期: ${formatDateTime(syncStatus.lastSyncedAt)}`
+                      : ''}
                   </p>
                 </div>
               </div>
@@ -1188,11 +1214,11 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
                   )}
 
                   {/* Action Buttons */}
-                  <div className="flex items-center gap-2 flex-wrap">
+                  <div className="grid grid-cols-1 sm:flex sm:items-center gap-2">
                     <button
                       type="button"
                       onClick={() => void handleSaveSyncSettings()}
-                      className="min-h-[44px] px-4 rounded-xl bg-brand hover:bg-brand-hover text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors"
+                      className="w-full sm:w-auto sm:min-w-[140px] min-h-[44px] px-4 rounded-xl bg-brand hover:bg-brand-hover text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors"
                     >
                       <Save className="h-4 w-4 shrink-0" aria-hidden="true" />
                       <span>設定を保存</span>
@@ -1203,7 +1229,7 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
                         type="button"
                         disabled={testingConn}
                         onClick={() => void handleTestConnection()}
-                        className="min-h-[44px] px-4 rounded-xl border border-border bg-elevated hover:border-brand/50 text-ink text-xs font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-45"
+                        className="w-full sm:w-auto sm:min-w-[140px] min-h-[44px] px-4 rounded-xl border border-border bg-elevated hover:border-brand/50 text-ink text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-45"
                       >
                         <Wifi className="h-4 w-4 shrink-0" aria-hidden="true" />
                         <span>{testingConn ? '接続確認中...' : '接続テスト'}</span>
@@ -1249,33 +1275,35 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
+                aria-pressed={transferTab === 'send'}
                 onClick={() => {
                   setTransferTab('send');
                   setTransferError(null);
                 }}
-                className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
+                className={`min-h-[44px] px-2.5 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
                   transferTab === 'send'
                     ? 'bg-brand text-white border-brand'
                     : 'bg-elevated border-border text-ink-muted hover:text-ink'
                 }`}
               >
                 <QrCode className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>コード・QRを作る（送り側）</span>
+                <span>送る（コード作成）</span>
               </button>
               <button
                 type="button"
+                aria-pressed={transferTab === 'receive'}
                 onClick={() => {
                   setTransferTab('receive');
                   setTransferError(null);
                 }}
-                className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
+                className={`min-h-[44px] px-2.5 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
                   transferTab === 'receive'
                     ? 'bg-brand text-white border-brand'
                     : 'bg-elevated border-border text-ink-muted hover:text-ink'
                 }`}
               >
                 <Smartphone className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>コードで受け取る（受け側）</span>
+                <span>受け取る（入力）</span>
               </button>
             </div>
 
@@ -1599,15 +1627,15 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
          ==================================================================== */}
       {activeTab === 'materials' && (
         <section className="card-editorial rounded-2xl p-4 sm:p-5 space-y-4">
-          <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
             <div className="flex items-start gap-2.5 min-w-0">
               <BookOpen className="h-5 w-5 text-brand shrink-0 mt-0.5" aria-hidden="true" />
               <div className="min-w-0">
                 <h2 className="text-sm sm:text-base font-bold text-ink">
                   登録中の教材（{books.length}冊）
                 </h2>
-                <p className="text-xs text-ink-muted mt-0.5">
-                  タイトル・略称・テーマカラーの変更や、不要な教材の削除を行えます
+                <p className="text-xs text-ink-muted mt-0.5 text-pretty">
+                  教材の編集や削除を行えます
                 </p>
               </div>
             </div>
@@ -1618,7 +1646,7 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
                 playTapSound();
                 openWorkflow('import');
               }}
-              className="min-h-[44px] px-4 rounded-xl bg-brand hover:bg-brand-hover text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors shrink-0"
+              className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl bg-brand hover:bg-brand-hover text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors shrink-0 whitespace-nowrap"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               <span>教材を追加</span>
@@ -1709,32 +1737,32 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
                 return (
                   <div
                     key={book.bookId}
-                    className="rounded-xl border border-border bg-elevated px-3.5 py-3 flex items-center justify-between gap-2 flex-wrap"
+                    className="rounded-xl border border-border bg-elevated p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
                       <span
-                        className="h-4 w-4 rounded-md shrink-0"
+                        className="h-4 w-4 rounded-md shrink-0 mt-0.5"
                         style={{ backgroundColor: book.themeColor }}
                         aria-hidden="true"
                       />
-                      <div className="min-w-0">
-                        <div className="text-xs sm:text-sm font-bold text-ink truncate">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs sm:text-sm font-bold text-ink line-clamp-2 leading-snug">
                           {book.title}
                         </div>
-                        <div className="text-[11px] text-ink-muted tabular-nums">
+                        <div className="text-[11px] text-ink-muted tabular-nums mt-0.5 whitespace-nowrap">
                           {book.shortTitle} · {unitCount}単元
                         </div>
                       </div>
                     </div>
 
                     {!isConfirmingDelete ? (
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
                         <button
                           type="button"
                           onClick={() => startEditBook(book)}
-                          className="min-h-[44px] px-3.5 rounded-xl border border-border bg-surface hover:border-brand/50 text-xs font-semibold text-ink inline-flex items-center gap-1"
+                          className="min-h-[44px] px-3.5 rounded-xl border border-border bg-surface hover:border-brand/50 text-xs font-semibold text-ink inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
                         >
-                          <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Edit3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           <span>編集</span>
                         </button>
                         <button
@@ -1743,18 +1771,18 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
                             playTapSound();
                             setConfirmDeleteBookId(book.bookId);
                           }}
-                          className="min-h-[44px] px-3.5 rounded-xl border border-border bg-surface hover:border-danger/50 hover:text-danger text-xs font-semibold text-ink-muted inline-flex items-center gap-1"
+                          className="min-h-[44px] px-3.5 rounded-xl border border-border bg-surface hover:border-danger/50 hover:text-danger text-xs font-semibold text-ink-muted inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
                         >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           <span>削除</span>
                         </button>
                       </div>
                     ) : (
-                      <div className="w-full sm:w-auto rounded-xl border border-danger/35 bg-danger-soft p-2.5 flex items-center justify-between gap-2 flex-wrap">
-                        <span className="text-[11px] font-bold text-danger">
-                          この教材を削除しますか？（同期している他の端末からも削除されます）
+                      <div className="w-full sm:w-auto rounded-xl border border-danger/35 bg-danger-soft p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-danger text-pretty">
+                          この教材を削除しますか？（同期先の端末にも反映されます）
                         </span>
-                        <div className="flex items-center gap-1.5">
+                        <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 shrink-0">
                           <button
                             type="button"
                             onClick={() => void handleDeleteBook(book.bookId, book.title)}
@@ -1779,6 +1807,36 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
           )}
         </section>
       )}
+
+      {/* App Version & Safe Cache Update Bar (Always accessible at bottom of Settings) */}
+      <section
+        aria-label="アプリバージョンと更新"
+        className="card-editorial rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+      >
+        <div className="min-w-0 space-y-0.5">
+          <div className="text-xs font-bold text-ink tabular-nums">
+            アプリバージョン: <span className="text-brand">{APP_VERSION_LABEL}</span>
+          </div>
+          <p className="text-[11px] text-ink-muted leading-snug text-pretty">
+            学習データと同期設定を保ったまま、画面のキャッシュのみ更新します。
+          </p>
+        </div>
+
+        <button
+          type="button"
+          disabled={refreshingCache}
+          onClick={() => void handleCheckLatestVersion()}
+          className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl border border-border bg-elevated hover:border-brand/50 text-ink hover:text-brand text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 shrink-0 whitespace-nowrap"
+        >
+          <RefreshCw
+            className={`h-3.5 w-3.5 shrink-0 ${refreshingCache ? 'animate-spin' : ''}`}
+            aria-hidden="true"
+          />
+          <span>
+            {refreshingCache ? '更新を確認中...' : '最新バージョンを確認・再読み込み'}
+          </span>
+        </button>
+      </section>
 
       {/* Shared Backup Restore Confirmation Modal */}
       <ImportConfirmModal

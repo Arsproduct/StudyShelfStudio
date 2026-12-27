@@ -1,4 +1,4 @@
-# PROGRESS.md — StudyShelf Studio 進捗台帳 ＆ 5層品質ゲート実測記録（v3.0）
+# PROGRESS.md — StudyShelf Studio 進捗台帳 ＆ 5層品質ゲート実測記録（v3.1）
 
 > **運用ルール**:
 > - 新規セッション開始時は必ず本ファイルを確認し、未完了の最初のフェーズから着手する。
@@ -51,6 +51,21 @@
     - `npm run build`: **0エラー・0警告（3.83s・PWA precache 69 entries・2421.27 KiB）**
     - `npm run test:e2e:qa`: **3解像度（390×844 / 412×915 / 1280×800）× 全90画面チェック全0違反（横はみ出し0 / 重なり0 / BottomNav被り0 / 44px未満0 / 見切れ0 / KaTeXエラー0 / 壊れSVG0 / console.error・pageerror・unhandledrejection各0）** ＋ 実PNG 37枚中主要画面を直接目視し、390pxでの細微な折り返し・ボタン省略5箇所を修正して再撮影＆再目視合格（25/25点相当）
     - `npm run test:e2e:journey`: **1/1 PASS（27.4s・v2.0.0移行→講義→全7形式演習→リロード→オフラインPWA→SHA-256バックアップ＆全復元・0エラー）**
+
+### 第7部：v3.1 全面UI/UX改修・問題数自動最適化・PWA確実更新（Phase 16）
+- [x] **Phase 16（v3.1 全面改修＆恒久回帰ガード）**:
+  - **Step A（ドメイン＆教材生成基盤）**: `src/domain/pageRef.ts`（`p.p.` 根絶正規化）・`ranking.ts`（`buildAssessmentCourses` 動的コース生成・`formatQuizHeaderTitle` 略称重複根絶・`Unranked` 未着手 `0/1` 修正）・`fsrs.ts`（`collectActiveQuestionIds` / `filterActiveReviewCards` ゴースト復習カード根絶）・`questionLinter.ts`（`page_ref_format` 自動修復・`concept_tag` 3ルール）・`gamification.ts`（`formatStudyDuration` 秒対応）・`tts.ts`（`formatTtsRate` `1.0x` 桁統一）・`repository.ts`（講義経過時間記録）を実装。
+  - **Step B（全面UI/UXデザイン憲法適用＆推奨案A完全反映）**:
+    - 全11画面・2モーダル・`index.css`・共通コンポーネントを刷新。`20問 (最大12)` / `30問 (最大12)`・`通常演習・復習ではスコア絶対不減`・`現在、期限到達の復習問題はありません`・`いちばん安全で迷わない基本フロー`・`記憶のフック`・`p.p.`・`概念タグ`・`次ティア`・`Unranked` 英語表示・`Hard/Good/Easy/Again` 英語併記・`リハビリ優先`・`スマート復習`・`アクティブ講義` を完全刷新・削除。
+    - `ReviewHubScreen` の3状態空分岐・モバイル横スクロールレール・書籍連動テーマ絞り込み・スリム2ボタンカード（初期10件）、`AnalyticsScreen` のモバイル3分割バー・PC2カラムカレンダー・テーマ別要強化/未演習分離（初期5件＋検索）、`QuestionEditorModal` のアコーディオン化、`SettingsScreen` の360px無切断タブ＆教材管理2段構成、およびダークモード `.bg-brand` WCAG AA（5.17:1）コントラストを実装。
+  - **問題数自動最適化（おまかせモード）**: `.agent/skills/create-studyshelf-unit/SKILL.md` を資料密度に応じた自動最適化（軽め6〜9問 / 標準10〜14問 / 濃密15〜18問、講義4〜8枚、選定根拠1行報告）へ改訂し、`GuideScreen.tsx` 第1章プロンプト生成UIの既定値を「おまかせ」＋4択均一セグメントへ更新。
+  - **PWA キャッシュ更新確実化**: `vite.config.ts` にビルド時刻入りバージョン定義（`v3.1 (YYYY-MM-DD HH:MM)`）＋チャンク分割最適化（全チャンク < 370kB・ビルド0警告）、`src/platform/pwaUpdate.ts`（起動・フォアグラウンド復帰時 `registration.update()` 自動チェック＆`controllerchange` 更新反映・データ非破壊キャッシュクリア）、および `SettingsScreen.tsx` 最下部へのバージョン表示＆「最新バージョンを確認・再読み込み」ボタンを追加。
+  - **最終検証実測ログ（v3.1）**:
+    - `npm run typecheck`: **0エラー・0警告**
+    - `npm run test`: **69/69 全合格（6ファイル・3.42s・0エラー・0警告）**
+    - `npm run build`: **0エラー・0警告（3.58s・全チャンク 370kB未満・PWA precache 71 entries・2442.06 KiB）**
+    - `npm run test:e2e:qa`: **5/5 PASS・4解像度（360×800 / 390×844 / 412×915 / 1280×800）× 3データ規模（空／標準／大量150問・40テーマ・36復習）× ライト/ダーク・125画面チェック×13機械ゲート全0違反**（65枚PNG生成）
+    - `npm run test:e2e:journey`: **1/1 PASS（36.1s・v2.0.0移行→講義→全7形式演習→リロード→オフラインPWA→バックアップ＆復元→単問復習→ソフト削除ゴースト0確認→バージョン表示確認・0エラー）**
 
 ---
 
@@ -175,5 +190,5 @@
 ---
 
 ## 中断メモ / 最終完了ステータス
-- **現在の状態**: **v3.0 確定刷新（Phase 15）まで全フェーズ完全達成・全5層品質ゲート＆3解像度Visual QA＆フルジャーニーE2E全合格・GitHub Pages 自動公開完了**。
-- **標準教材制作フロー**: `incoming_units/` に資料配置 → 使い方ガイド第1章の定型プロンプトで Antigravity に 3段階制作＆独立ブラインド査読を実行（`output_units/` に保存）→ PC 版アプリ「教材を追加」から取り込み → 設定「同期・データ」で「今すぐ同期」。
+- **現在の状態**: **v3.1 全面UI/UX改修・問題数自動最適化・PWA確実更新（Phase 16）まで全フェーズ完全達成・全テスト＆4解像度×3規模Visual QA＆フルジャーニーE2E＆独立抜き打ち監査全合格・GitHub Pages 本番公開確認完了**。
+- **標準教材制作フロー**: `incoming_units/` に資料配置 → 使い方ガイド第1章の定型プロンプト（既定：問題数「おまかせ」）で Antigravity に 3段階制作＆独立ブラインド査読を実行（`output_units/` に保存）→ PC 版アプリ「教材を追加」から取り込み → 設定「同期・データ」で「今すぐ同期」。

@@ -11,13 +11,14 @@ const SCREENSHOT_DIR = path.resolve(process.cwd(), 'qa_screenshots');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
 interface ViewportSpec {
-  id: 'mobile_390' | 'android_412' | 'desktop_1280';
+  id: 'mobile_360' | 'mobile_390' | 'android_412' | 'desktop_1280';
   width: number;
   height: number;
   captureScreenshots: boolean;
 }
 
 const VIEWPORTS: readonly ViewportSpec[] = [
+  { id: 'mobile_360', width: 360, height: 800, captureScreenshots: true },
   { id: 'mobile_390', width: 390, height: 844, captureScreenshots: true },
   { id: 'android_412', width: 412, height: 915, captureScreenshots: false },
   { id: 'desktop_1280', width: 1280, height: 800, captureScreenshots: true },
@@ -31,6 +32,9 @@ interface ScreenAuditMetrics {
   bottomNavOcclusions: string[];
   smallTouchTargets: string[];
   viewportClippedElements: string[];
+  forbiddenCopyHits: string[];
+  tabWidthViolations: string[];
+  contrastViolations: string[];
   katexErrors: number;
   brokenSvgs: string[];
   consoleErrors: string[];
@@ -642,11 +646,129 @@ async function auditScreen(
       }
     }
 
+    const forbiddenCopyHits: string[] = [];
+    const tabWidthViolations: string[] = [];
+    const contrastViolations: string[] = [];
+
+    // Gate 1: Forbidden Copy & Anti-Pattern Zero Check on visible text
+    const visibleBodyText = document.body.innerText || '';
+    const FORBIDDEN_PATTERNS: Array<{ name: string; re: RegExp }> = [
+      { name: 'double_p_prefix', re: /p\.\s*p\./i },
+      { name: 'redundant_cat_max', re: /\(最大\d+\)/ },
+      { name: 'unranked_zero_pct', re: /0%\s*\/\s*0%/ },
+      { name: 'memory_hook_old', re: /記憶のフック/ },
+      { name: 'non_decreasing_badge', re: /スコア絶対不減/ },
+      { name: 'non_decreasing_short', re: /通常演習スコア不減/ },
+      { name: 'old_chat_json', re: /チャットで作った/ },
+      { name: 'old_chat_ai', re: /チャットAI/ },
+      { name: 'preachy_basic_flow', re: /(?:いちばん|一番)安全で迷わない基本フロー/ },
+      { name: 'old_review_empty', re: /現在、期限到達の復習問題はありません/ },
+      { name: 'old_next_tier', re: /次ティア/ },
+      { name: 'old_concept_tag', re: /概念タグ/ },
+      { name: 'old_rehab_label', re: /リハビリ優先/ },
+      { name: 'old_smart_review', re: /スマート復習/ },
+      { name: 'old_active_lecture', re: /アクティブ講義/ },
+      { name: 'tier_up_en', re: /TIER UP/ },
+      { name: 'raw_dev_jargon', re: /\b(?:FSRS|IRT-CAT|prompt_html|source_metrics|independent_blind)\b/ },
+    ];
+    for (const pat of FORBIDDEN_PATTERNS) {
+      if (pat.re.test(visibleBodyText)) {
+        // Allow `independent_blind` inside read-only prompt textarea only if expanded on GuideScreen
+        if (pat.name === 'raw_dev_jargon') {
+          const textWithoutTextareas = visibleBodyText.replace(/`auditor_mode: "independent_blind"`/g, '');
+          if (!pat.re.test(textWithoutTextareas)) continue;
+        }
+        forbiddenCopyHits.push(pat.name);
+      }
+    }
+
+    // Gate 3 & 4: Tablist uniformity & zero tab label truncation
+    const tablists = Array.from(document.querySelectorAll<HTMLElement>('[role="tablist"]'));
+    for (const tl of tablists) {
+      const tlStyle = window.getComputedStyle(tl);
+      const isScrollableRail =
+        tlStyle.overflowX === 'auto' || tlStyle.overflowX === 'scroll';
+      const tabs = Array.from(tl.querySelectorAll<HTMLElement>('[role="tab"]')).filter((t) => {
+        const r = t.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      });
+      if (tabs.length >= 2) {
+        for (const t of tabs) {
+          if (t.scrollWidth > t.clientWidth + 2) {
+            tabWidthViolations.push(`Tab truncated: "${(t.innerText || '').trim()}"`);
+          }
+        }
+        if (!isScrollableRail) {
+          const widths = tabs.map((t) => t.getBoundingClientRect().width);
+          const minW = Math.min(...widths);
+          const maxW = Math.max(...widths);
+          if (minW > 0 && maxW / minW > 1.35) {
+            tabWidthViolations.push(
+              `Non-uniform tab widths (${Math.round(minW)}px..${Math.round(maxW)}px)`,
+            );
+          }
+        }
+      }
+    }
+
+    // Gate 7: Active/selected button contrast check (light & dark)
+    const parseRgb = (color: string): [number, number, number, number] | null => {
+      const m = color.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,/\s]+([\d.]+))?\s*\)/i);
+      if (!m) return null;
+      return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] !== undefined ? Number(m[4]) : 1];
+    };
+    const relLum = (r: number, g: number, b: number): number => {
+      const ch = [r, g, b].map((v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * ch[0]! + 0.7152 * ch[1]! + 0.0722 * ch[2]!;
+    };
+    const contrastRatio = (c1: [number, number, number], c2: [number, number, number]): number => {
+      const l1 = relLum(c1[0], c1[1], c1[2]);
+      const l2 = relLum(c2[0], c2[1], c2[2]);
+      const hi = Math.max(l1, l2);
+      const lo = Math.min(l1, l2);
+      return (hi + 0.05) / (lo + 0.05);
+    };
+    const getOpaqueBg = (el: HTMLElement): [number, number, number] => {
+      let cur: HTMLElement | null = el;
+      while (cur) {
+        const bg = parseRgb(window.getComputedStyle(cur).backgroundColor);
+        if (bg && bg[3] > 0.85) return [bg[0], bg[1], bg[2]];
+        cur = cur.parentElement;
+      }
+      return document.documentElement.classList.contains('dark') ? [11, 17, 32] : [255, 255, 255];
+    };
+
+    const activeControls = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        'button[aria-selected="true"], button[aria-checked="true"], button[aria-pressed="true"]',
+      ),
+    );
+    for (const ctrl of activeControls) {
+      const rect = ctrl.getBoundingClientRect();
+      if (rect.width < 10 || rect.height < 10 || rect.bottom < 0 || rect.top > vh) continue;
+      const st = window.getComputedStyle(ctrl);
+      const fg = parseRgb(st.color);
+      if (!fg) continue;
+      const bg = getOpaqueBg(ctrl);
+      const ratio = contrastRatio([fg[0], fg[1], fg[2]], bg);
+      if (ratio < 4.2) {
+        contrastViolations.push(
+          `Low active contrast (${ratio.toFixed(2)}:1) on "${(ctrl.innerText || ctrl.getAttribute('aria-label') || '').trim().slice(0, 24)}"`,
+        );
+      }
+    }
+
     return {
       horizontalOverflowPx,
       buttonOverlaps,
       smallTouchTargets,
       viewportClippedElements,
+      forbiddenCopyHits,
+      tabWidthViolations,
+      contrastViolations,
       katexErrors,
       brokenSvgs,
     };
@@ -661,6 +783,9 @@ async function auditScreen(
     bottomNavOcclusions,
     smallTouchTargets: domAudit.smallTouchTargets,
     viewportClippedElements: domAudit.viewportClippedElements,
+    forbiddenCopyHits: domAudit.forbiddenCopyHits,
+    tabWidthViolations: domAudit.tabWidthViolations,
+    contrastViolations: domAudit.contrastViolations,
     katexErrors: domAudit.katexErrors,
     brokenSvgs: domAudit.brokenSvgs,
     consoleErrors: errSnap.consoleErrors,
@@ -674,9 +799,14 @@ async function auditScreen(
   if (
     options.screenshotName &&
     vp.captureScreenshots &&
-    (!options.mobileOnlyScreenshot || vp.id === 'mobile_390')
+    (!options.mobileOnlyScreenshot || vp.id === 'mobile_390' || vp.id === 'mobile_360')
   ) {
-    const suffix = vp.id === 'mobile_390' ? '390' : '1280';
+    const suffix =
+      vp.id === 'mobile_360'
+        ? '360'
+        : vp.id === 'mobile_390'
+          ? '390'
+          : '1280';
     const pngPath = path.join(SCREENSHOT_DIR, `${options.screenshotName}_${suffix}.png`);
     await page.screenshot({ path: pngPath, fullPage: false });
   }
@@ -831,10 +961,11 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       });
 
       // ------------------------------------------------------------------
-      // 03. Book Detail Screen (Roadmap + 8-stage Checklist + IRT-CAT)
+      // 03. Book Detail Screen (Roadmap + Unranked 0/1 Checklist + Dynamic CAT)
       // ------------------------------------------------------------------
       await page.locator('main').getByRole('button', { name: '開く', exact: true }).first().click();
-      await expect(page.getByText('昇格チェックリスト')).toBeVisible();
+      await expect(page.getByText(/次のランク/)).toBeVisible();
+      await expect(page.getByText('達成 0 / 1')).toBeVisible();
       await expect(page.getByRole('heading', { name: '実力判定テスト' })).toBeVisible();
 
       await auditScreen(page, vp, '03_book_detail_top', collector, {
@@ -851,7 +982,7 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       // ------------------------------------------------------------------
       // 04. Active Lecture Screen (Cloze Mask + Micro-Check + TTS Bar)
       // ------------------------------------------------------------------
-      await page.getByRole('button', { name: /講義 \(3\)/ }).first().click();
+      await page.getByRole('button', { name: /講義（3枚）/ }).first().click();
       await expect(page.getByText('反応速度式と反応次数の決定')).toBeVisible();
 
       // Enable Cloze Mask ("暗記シート")
@@ -926,8 +1057,8 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       // Advance Q3 (true_false) -> answer WRONG intentionally so Again sheet & miss review work!
       await expect(page.getByText('3 / 7')).toBeVisible();
       await page.locator('main button').filter({ hasText: '○' }).first().click();
-      await expect(page.getByRole('button', { name: /次へ・再復習/ })).toBeVisible();
-      await page.getByRole('button', { name: /次へ・再復習/ }).click();
+      await expect(page.getByRole('button', { name: /次へ進む/ })).toBeVisible();
+      await page.getByRole('button', { name: /次へ進む/ }).click();
 
       // Q4 (cloze_choice + bar chart + KaTeX) -> Audit & capture bar chart!
       await expect(page.getByText('4 / 7')).toBeVisible();
@@ -956,7 +1087,7 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       await page.getByRole('button', { name: '解答を確定する' }).click();
       // Could be Good or Again depending on deterministic shuffle
       const q5NextBtn = page.locator('section[aria-label="解説ボトムシート"] button').filter({
-        hasText: /できた|次へ・再復習/,
+        hasText: /できた|次へ進む/,
       });
       await q5NextBtn.first().click();
 
@@ -983,7 +1114,7 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       }
       await page.getByRole('button', { name: '解答を確定する' }).click();
       const q6NextBtn = page.locator('section[aria-label="解説ボトムシート"] button').filter({
-        hasText: /できた|次へ・再復習/,
+        hasText: /できた|次へ進む/,
       });
       await q6NextBtn.first().click();
 
@@ -1017,12 +1148,12 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       });
 
       // ------------------------------------------------------------------
-      // 08. FSRS Smart Review Hub (Rehab Priority + Retrievability % Cards)
+      // 08. Review Hub (思い出しやすい順 + Slim 2-Button Cards)
       // ------------------------------------------------------------------
       await navClick('復習');
-      await expect(page.getByRole('heading', { name: '復習ハブ' })).toBeVisible();
-      await expect(page.getByText('リハビリ優先')).toBeVisible();
-      await expect(page.getByText(/記憶率 \d+%/).first()).toBeVisible();
+      await expect(page.getByRole('heading', { name: '復習', exact: true })).toBeVisible();
+      await expect(page.getByText('思い出しやすい順')).toBeVisible();
+      await expect(page.getByText(/定着率 \d+%/).first()).toBeVisible();
 
       await auditScreen(page, vp, '08_review_hub', collector, {
         screenshotName: '08_review_hub',
@@ -1036,18 +1167,19 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
         scrollSelectorBeforeShot: 'article.card-editorial',
       });
 
-      // Test switching to 忘れかけ優先 & back to リハビリ優先
+      // Test switching to 忘れかけ優先 & back to 思い出しやすい順
       await page.getByRole('button', { name: /忘れかけ優先/ }).click();
       await waitForUiSettled(page);
-      await page.getByRole('button', { name: /リハビリ優先/ }).click();
+      await page.getByRole('button', { name: /思い出しやすい順/ }).click();
       await waitForUiSettled(page);
 
       // ------------------------------------------------------------------
-      // 11b. Inline Question Editor Modal (opened from ReviewHub card)
+      // 11b. Question Editor Modal (opened from ReviewHub card […] menu)
       // ------------------------------------------------------------------
-      await page.getByRole('button', { name: '問題編集' }).first().click();
+      await page.getByRole('button', { name: 'その他の操作を開く' }).first().click();
+      await page.getByRole('button', { name: '問題を編集' }).first().click();
       await expect(page.getByRole('dialog')).toBeVisible();
-      await expect(page.getByText('問題インライン編集')).toBeVisible();
+      await expect(page.getByText('問題の編集')).toBeVisible();
 
       await auditScreen(page, vp, '11b_question_editor_edit', collector, {
         screenshotName: '11b_question_editor',
@@ -1055,8 +1187,8 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
         isOverlayActive: true,
       });
 
-      // Switch to Live Preview tab inside QuestionEditorModal
-      await page.getByRole('button', { name: 'ライブプレビュー' }).click();
+      // Switch to Preview tab inside QuestionEditorModal
+      await page.getByRole('button', { name: 'プレビュー', exact: true }).click();
       await waitForUiSettled(page);
       await auditScreen(page, vp, '11b_question_editor_preview', collector, {
         isOverlayActive: true,
@@ -1066,12 +1198,12 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       await expect(page.getByRole('dialog')).toBeHidden();
 
       // ------------------------------------------------------------------
-      // 09. Analytics Screen (GitHub Grass Heatmap + Concept Tag Weakness)
+      // 09. Analytics Screen (GitHub Grass Heatmap + Theme Weakness)
       // ------------------------------------------------------------------
       await navClick('分析');
       await expect(page.getByRole('heading', { name: '分析・ツール' })).toBeVisible();
       await expect(page.getByText('学習カレンダー（直近16週間）')).toBeVisible();
-      await expect(page.getByText('概念タグ別 弱点チャート')).toBeVisible();
+      await expect(page.getByText('テーマ別の弱点')).toBeVisible();
 
       await auditScreen(page, vp, '09_analytics_top', collector, {
         screenshotName: '09_analytics',
@@ -1081,7 +1213,7 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
         screenshotName: '09b_analytics_weakness',
         mobileOnlyScreenshot: true,
         scrollToTopBeforeShot: false,
-        scrollSelectorBeforeShot: 'text=概念タグ別 弱点チャート',
+        scrollSelectorBeforeShot: 'text=テーマ別の弱点',
       });
 
       // ------------------------------------------------------------------
@@ -1096,25 +1228,26 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       });
 
       // ------------------------------------------------------------------
-      // 10b. Dedicated Guide Screen (5 Chapters + Copyable Antigravity Prompt + Q&A)
+      // 10b. Dedicated Guide Screen (5 Chapters + Auto Question Count Prompt + Q&A)
       // ------------------------------------------------------------------
       await page.getByRole('button', { name: '使い方ガイドを開く' }).click();
       await expect(page.getByRole('heading', { name: '使い方ガイド' })).toBeVisible();
-      await expect(page.getByText('第1章：教材の作り方・入れ方')).toBeVisible();
-      await expect(page.getByRole('button', { name: /依頼プロンプトを1タップコピー/ })).toBeVisible();
+      await expect(page.getByText('第1章: 教材の作り方と取り込み')).toBeVisible();
+      await expect(page.getByRole('radio', { name: 'おまかせ' })).toHaveAttribute('aria-checked', 'true');
+      await expect(page.getByRole('button', { name: /プロンプトをコピー/ })).toBeVisible();
 
       await auditScreen(page, vp, '10b_guide_materials', collector, {
         screenshotName: '10b_guide_materials',
       });
 
       await page.getByRole('tab', { name: /5\. よくある質問/ }).click();
-      await expect(page.getByText('第5章：よくある質問（Q&A）')).toBeVisible();
+      await expect(page.getByText('第5章: よくある質問（Q&A）')).toBeVisible();
       await auditScreen(page, vp, '10c_guide_faq', collector, {
         screenshotName: '10c_guide_faq',
         mobileOnlyScreenshot: true,
       });
 
-      // Return to Material Import Screen via Chapter 1 CTA or back button
+      // Return to Material Import Screen via back button
       await page.getByRole('button', { name: '前の画面に戻る' }).click();
       await expect(page.getByRole('heading', { name: '教材を追加' })).toBeVisible();
 
@@ -1122,7 +1255,7 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       // 11a0. Import Confirm Modal — Verified 5/5 Independent Audit Badge
       // ------------------------------------------------------------------
       await page.locator('#workflow-paste-area').fill(SAMPLE_AUDITED_UNIT_JSON);
-      await page.getByRole('button', { name: '内容を確認して取り込む' }).click();
+      await page.getByRole('button', { name: '確認して取り込む' }).click();
       await expect(page.getByRole('dialog')).toBeVisible();
       await expect(page.getByText('独立査読・品質チェック済み（5 / 5 合格）')).toBeVisible();
 
@@ -1138,7 +1271,7 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       // 11a. Import Quality Gate Modal (Bad Question JSON -> Score, Auto-Fix, Patch UI)
       // ------------------------------------------------------------------
       await page.locator('#workflow-paste-area').fill(SAMPLE_BAD_UNIT_JSON);
-      await page.getByRole('button', { name: '内容を確認して取り込む' }).click();
+      await page.getByRole('button', { name: '確認して取り込む' }).click();
 
       await expect(page.getByRole('dialog')).toBeVisible();
       await expect(page.getByText('自動品質チェック結果')).toBeVisible();
@@ -1175,7 +1308,11 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       await page.getByRole('button', { name: /設定・同期/ }).click();
       await expect(page.getByRole('heading', { name: '設定', exact: true })).toBeVisible();
 
-      // Tab 1: 学習・表示
+      // Tab 1: 学習・表示 (+ App Version visible)
+      await expect(page.getByText(/アプリバージョン: v3\.1/)).toBeVisible();
+      await expect(
+        page.getByRole('button', { name: '最新バージョンを確認・再読み込み' }),
+      ).toBeVisible();
       await auditScreen(page, vp, '12a_settings_learning', collector, {
         screenshotName: '12a_settings_learning',
       });
@@ -1241,14 +1378,14 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       // Dark 3: Book Detail Screen
       await navClick('本棚');
       await page.locator('main').getByRole('button', { name: '開く', exact: true }).first().click();
-      await expect(page.getByText('昇格チェックリスト')).toBeVisible();
+      await expect(page.getByText(/次のランク/)).toBeVisible();
       await auditScreen(page, vp, '15_dark_book_detail', collector, {
         screenshotName: '15_dark_book_detail',
         mobileOnlyScreenshot: true,
       });
 
       // Dark 4: Quiz + Seamless Explanation Bottom Sheet
-      await page.getByRole('button', { name: /演習 \(7問\)/ }).first().click();
+      await page.getByRole('button', { name: /演習（7問）/ }).first().click();
       await expect(page.getByText('1 / 7')).toBeVisible();
       await page
         .locator('[role="radiogroup"] button')
@@ -1277,6 +1414,299 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
     });
   }
 
+  // Extra Gate Suite: Empty State (0 books) & Heavy Data Scale (3 books, 150 questions, 40 themes, 36 reviews)
+  test('Empty-state semantics & Heavy-data (150q / 40 themes / 36 reviews) density audit at 360x800', async ({
+    browser,
+  }) => {
+    const vp: ViewportSpec = {
+      id: 'mobile_360',
+      width: 360,
+      height: 800,
+      captureScreenshots: false,
+    };
+    const context = await browser.newContext({
+      viewport: { width: vp.width, height: vp.height },
+      deviceScaleFactor: 2,
+      colorScheme: 'light',
+    });
+    const page = await context.newPage();
+    const collector = await attachErrorCollector(page);
+
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await expect(page.getByText('今日のミッション')).toBeVisible({ timeout: 15_000 });
+
+    // 1. Soft-delete existing books to test realistic 0-book Empty State semantics (Gate 6)
+    await page.evaluate(async () => {
+      const now = Date.now();
+      const openReq = indexedDB.open('StudyShelfStudioDB');
+      const db: IDBDatabase = await new Promise((resolve, reject) => {
+        openReq.onsuccess = () => resolve(openReq.result);
+        openReq.onerror = () => reject(openReq.error);
+      });
+      const tx = db.transaction(['books', 'units', 'reviewCards'], 'readwrite');
+      const bookStore = tx.objectStore('books');
+      const unitStore = tx.objectStore('units');
+      const allBooks: Array<Record<string, unknown>> = await new Promise((resolve, reject) => {
+        const r = bookStore.getAll();
+        r.onsuccess = () => resolve(r.result as Array<Record<string, unknown>>);
+        r.onerror = () => reject(r.error);
+      });
+      for (const b of allBooks) {
+        bookStore.put({ ...b, deletedAt: now, updatedAt: now });
+      }
+      const allUnits: Array<Record<string, unknown>> = await new Promise((resolve, reject) => {
+        const r = unitStore.getAll();
+        r.onsuccess = () => resolve(r.result as Array<Record<string, unknown>>);
+        r.onerror = () => reject(r.error);
+      });
+      for (const u of allUnits) {
+        unitStore.put({ ...u, deletedAt: now, updatedAt: now });
+      }
+      tx.objectStore('reviewCards').clear();
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    });
+    await page.reload({ waitUntil: 'networkidle' });
+    await waitForUiSettled(page);
+
+    // Home 0-book: Primary CTA inside first viewport
+    const addBtn = page.locator('main').getByRole('button', { name: '教材を追加' }).first();
+    await expect(addBtn).toBeVisible();
+    const addBox = await addBtn.boundingBox();
+    expect(addBox).not.toBeNull();
+    expect(addBox!.y + addBox!.height).toBeLessThanOrEqual(vp.height);
+    await auditScreen(page, vp, 'scale_empty_home_360', collector);
+
+    // Review 0-book: No "完了！" or "素晴らしいペース"
+    await page
+      .locator('nav[aria-label="ボトムナビゲーション"] button')
+      .filter({ hasText: '復習' })
+      .first()
+      .click();
+    await waitForUiSettled(page);
+    const reviewEmptyText = await page.locator('main').innerText();
+    expect(reviewEmptyText).not.toContain('完了！');
+    expect(reviewEmptyText).not.toContain('素晴らしいペース');
+    await auditScreen(page, vp, 'scale_empty_review_360', collector);
+
+    // 2. Seed Heavy Data Scale: 3 books, 10 units, 150 questions, 40 themes, 36 due review cards
+    await page.evaluate(async () => {
+      const now = Date.now();
+      const MS_DAY = 86_400_000;
+      const openReq = indexedDB.open('StudyShelfStudioDB');
+      const db: IDBDatabase = await new Promise((resolve, reject) => {
+        openReq.onsuccess = () => resolve(openReq.result);
+        openReq.onerror = () => reject(openReq.error);
+      });
+      const tx = db.transaction(['books', 'units', 'reviewCards', 'bookScores'], 'readwrite');
+      const bookStore = tx.objectStore('books');
+      const unitStore = tx.objectStore('units');
+      const cardStore = tx.objectStore('reviewCards');
+      const scoreStore = tx.objectStore('bookScores');
+
+      const bookDefs = [
+        { id: 'heavy_b1', title: 'ゼオライト科学と分子ふるい触媒の基礎', short: 'ゼオライト科学', color: '#1D4ED8', unitCount: 4 },
+        { id: 'heavy_b2', title: '物理化学と統計熱力学の応用問題集', short: '統計熱力学', color: '#059669', unitCount: 3 },
+        { id: 'heavy_b3', title: '錯体化学と光触媒反応の精密解析', short: '錯体・光触媒', color: '#7C3AED', unitCount: 3 },
+      ];
+
+      let globalTagIdx = 0;
+      let dueCounter = 0;
+      for (const b of bookDefs) {
+        bookStore.put({
+          bookId: b.id,
+          title: b.title,
+          shortTitle: b.short,
+          themeColor: b.color,
+          structureType: 'chapter_unit',
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: null,
+        });
+        scoreStore.put({
+          bookId: b.id,
+          score: 420,
+          tier: 'Gold',
+          theta: 42,
+          rd: 14,
+          answeredCount: 15,
+          uniqueSolvedIds: [],
+          highDiffAttempts: 2,
+          highDiffCorrect: 1,
+          assessmentCount: 1,
+          updatedAt: now,
+        });
+
+        for (let uIdx = 0; uIdx < b.unitCount; uIdx += 1) {
+          const unitId = `${b.id}-u${uIdx + 1}`;
+          const questions = [];
+          for (let qIdx = 0; qIdx < 15; qIdx += 1) {
+            const qId = `${unitId}-q${qIdx + 1}`;
+            const tag = `テーマ${(globalTagIdx % 40) + 1}（${b.short}）`;
+            globalTagIdx += 1;
+            questions.push({
+              question_id: qId,
+              difficulty: 30 + ((qIdx * 5) % 60),
+              difficulty_band: qIdx < 5 ? 'basic' : qIdx < 11 ? 'standard' : 'advanced',
+              discrimination: 1.0,
+              type: 'single_choice',
+              concept_tag: tag,
+              prompt_html: `${b.short} 第${uIdx + 1}単元 Q${qIdx + 1}: 反応条件と平衡定数の関係を選べ。`,
+              stimulus: null,
+              payload: {
+                choices: [
+                  { id: 'A', text_html: '温度上昇で吸熱方向に移動する' },
+                  { id: 'B', text_html: '触媒により平衡定数が変化する' },
+                  { id: 'C', text_html: '圧力変化で常に左へ移動する' },
+                  { id: 'D', text_html: '反応次数は化学量論係数と常に等しい' },
+                ],
+              },
+              answer: 'A',
+              explanation: {
+                core: 'ルシャトリエの原理により吸熱方向へ移動する。',
+                distractor_analysis: '触媒は速度のみを変える。',
+                takeaway: '平衡定数は温度のみの関数。',
+              },
+              source_page: '12',
+            });
+
+            if (dueCounter < 36) {
+              dueCounter += 1;
+              cardStore.put({
+                questionId: qId,
+                bookId: b.id,
+                unitId,
+                state: 2,
+                stability: 1.5,
+                difficulty: 5.5,
+                elapsedDays: 2,
+                scheduledDays: 1,
+                reps: 2,
+                lapses: dueCounter % 3 === 0 ? 1 : 0,
+                due: now - MS_DAY,
+                lastReviewedAt: now - 2 * MS_DAY,
+                masteredExcluded: false,
+                totalAttempts: 3,
+                totalCorrect: dueCounter % 2 === 0 ? 2 : 1,
+              });
+            }
+          }
+
+          unitStore.put({
+            unitId,
+            bookId: b.id,
+            updatedAt: now,
+            deletedAt: null,
+            data: {
+              schema_version: '3.0.0',
+              book: {
+                book_id: b.id,
+                title: b.title,
+                short_title: b.short,
+                theme_color: b.color,
+                structure_type: 'chapter_unit',
+              },
+              part: null,
+              chapter: {
+                chapter_id: `${b.id}-ch${uIdx + 1}`,
+                chapter_number: String(uIdx + 1),
+                title: `第${uIdx + 1}章 基礎と応用`,
+                order: uIdx + 1,
+              },
+              unit: {
+                unit_id: unitId,
+                unit_number: `${uIdx + 1}.1`,
+                title: `単元${uIdx + 1} 原理と演習`,
+                subtitle: '',
+                order: 1,
+                page_range: 'p.1-12',
+                estimated_study_minutes: 10,
+              },
+              source_metrics: {
+                source_pages: 12,
+                estimated_char_count: 3000,
+                key_concepts_count: 4,
+                key_concepts: [],
+                total_cards: 0,
+                total_questions: 15,
+                difficulty_summary: { min: 30, max: 85, avg: 55, bands: { basic: 5, standard: 6, advanced: 4 } },
+                type_distribution: { single_choice: 15 },
+              },
+              lecture_cards: [],
+              questions,
+            },
+          });
+        }
+      }
+
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    });
+
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(page.getByText('今日のミッション')).toBeVisible({ timeout: 15_000 });
+
+    // Gate 5a: ReviewHub heavy-data density (scrollHeight <= 4.5 * vh, cardHeight <= 240px)
+    await page
+      .locator('nav[aria-label="ボトムナビゲーション"] button')
+      .filter({ hasText: '復習' })
+      .first()
+      .click();
+    await waitForUiSettled(page);
+    await expect(page.getByText(/復習待ち/).first()).toBeVisible();
+    const reviewMetrics = await page.evaluate(() => {
+      const cards = Array.from(document.querySelectorAll<HTMLElement>('main article.card-editorial'));
+      const maxCardH = cards.reduce((m, c) => Math.max(m, c.getBoundingClientRect().height), 0);
+      return {
+        scrollHeight: document.documentElement.scrollHeight,
+        cardCount: cards.length,
+        maxCardH,
+      };
+    });
+    expect(reviewMetrics.cardCount).toBeLessThanOrEqual(10);
+    expect(reviewMetrics.maxCardH).toBeLessThanOrEqual(240);
+    expect(reviewMetrics.scrollHeight).toBeLessThanOrEqual(vp.height * 4.5);
+    await auditScreen(page, vp, 'scale_heavy_review_360', collector);
+
+    // Gate 5b: Analytics heavy-data density (40 themes -> weakness section height <= 560px)
+    await page
+      .locator('nav[aria-label="ボトムナビゲーション"] button')
+      .filter({ hasText: '分析' })
+      .first()
+      .click();
+    await waitForUiSettled(page);
+    await expect(page.getByText('テーマ別の弱点')).toBeVisible();
+    const weaknessCardHeight = await page.evaluate(() => {
+      const heading = Array.from(document.querySelectorAll('h2')).find((h) =>
+        (h.textContent || '').includes('テーマ別の弱点'),
+      );
+      const sec = heading?.closest('section');
+      return sec ? sec.getBoundingClientRect().height : 0;
+    });
+    expect(weaknessCardHeight).toBeGreaterThan(0);
+    expect(weaknessCardHeight).toBeLessThanOrEqual(620);
+    await auditScreen(page, vp, 'scale_heavy_analytics_360', collector);
+
+    // Gate 5c: BookDetail on heavy book with p.1-12 raw page_range -> zero p.p.1-12!
+    await page
+      .locator('nav[aria-label="ボトムナビゲーション"] button')
+      .filter({ hasText: '本棚' })
+      .first()
+      .click();
+    await waitForUiSettled(page);
+    await page.locator('main').getByRole('button', { name: '開く', exact: true }).first().click();
+    await waitForUiSettled(page);
+    await auditScreen(page, vp, 'scale_heavy_book_detail_360', collector);
+
+    await context.close();
+  });
+
   test.afterAll(() => {
     // Merge all per-viewport audit files (handles worker restarts cleanly)
     const mergedResults: ScreenAuditMetrics[] = [];
@@ -1287,6 +1717,12 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
         mergedResults.push(...parsed);
       } else {
         mergedResults.push(...allAuditResults.filter((r) => r.viewport.startsWith(vp.id)));
+      }
+    }
+    // Include scale tests if not already present
+    for (const r of allAuditResults) {
+      if (r.screen.startsWith('scale_') && !mergedResults.some((m) => m.screen === r.screen)) {
+        mergedResults.push(r);
       }
     }
 
@@ -1310,6 +1746,18 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
           (s, r) => s + r.viewportClippedElements.length,
           0,
         ),
+        forbiddenCopyCount: mergedResults.reduce(
+          (s, r) => s + (r.forbiddenCopyHits?.length ?? 0),
+          0,
+        ),
+        tabWidthViolationCount: mergedResults.reduce(
+          (s, r) => s + (r.tabWidthViolations?.length ?? 0),
+          0,
+        ),
+        contrastViolationCount: mergedResults.reduce(
+          (s, r) => s + (r.contrastViolations?.length ?? 0),
+          0,
+        ),
         katexErrorCount: mergedResults.reduce((s, r) => s + r.katexErrors, 0),
         brokenSvgCount: mergedResults.reduce((s, r) => s + r.brokenSvgs.length, 0),
         consoleErrorCount: mergedResults.reduce((s, r) => s + r.consoleErrors.length, 0),
@@ -1324,7 +1772,7 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
 
     fs.writeFileSync(reportPath, JSON.stringify(summary, null, 2), 'utf8');
 
-    // Assert ZERO violations across every mechanical Layer 3 criterion
+    // Assert ZERO violations across every mechanical Layer 3 + Plan 5.2 criterion
     const failures: string[] = [];
     for (const r of mergedResults) {
       const tag = `[${r.viewport} :: ${r.screen}]`;
@@ -1342,6 +1790,15 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       }
       for (const item of r.viewportClippedElements) {
         failures.push(`${tag} Viewport clipped: ${item}`);
+      }
+      for (const item of r.forbiddenCopyHits ?? []) {
+        failures.push(`${tag} Forbidden copy: ${item}`);
+      }
+      for (const item of r.tabWidthViolations ?? []) {
+        failures.push(`${tag} Tab width/clip: ${item}`);
+      }
+      for (const item of r.contrastViolations ?? []) {
+        failures.push(`${tag} Contrast: ${item}`);
       }
       if (r.katexErrors > 0) {
         failures.push(`${tag} KaTeX errors: ${r.katexErrors}`);

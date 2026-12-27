@@ -8,15 +8,17 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { motion } from 'motion/react';
 import {
   ArrowRight,
-  BarChart3,
   BookOpen,
   CalendarDays,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Clock,
   FileJson2,
   Flame,
   HelpCircle,
   Play,
+  Search,
   Settings,
   Snowflake,
   Target,
@@ -33,6 +35,7 @@ import { FSRS_STATE, getCardRetrievability } from '../../domain/fsrs';
 import {
   evaluateStreak,
   formatLocalDateKey,
+  formatStudyDuration,
   getLevelFromXp,
   parseDateKeyToUtcDayNumber,
   utcDayNumberToDateKey,
@@ -102,14 +105,6 @@ const HEAT_CELL_CLASSES: Record<0 | 1 | 2 | 3 | 4, string> = {
   4: 'bg-emerald-700 dark:bg-emerald-400 border-emerald-800/80 dark:border-emerald-300',
 };
 
-function formatDurationMinutes(ms: number): string {
-  const totalMin = Math.round(ms / 60_000);
-  if (totalMin < 60) return `${totalMin}分`;
-  const h = Math.floor(totalMin / 60);
-  const m = totalMin % 60;
-  return m > 0 ? `${h}時間${m}分` : `${h}時間`;
-}
-
 function formatJapaneseDate(dateKey: string): string {
   const parts = dateKey.split('-').map(Number);
   if (parts.length !== 3) return dateKey;
@@ -128,6 +123,9 @@ export function AnalyticsScreen() {
     formatLocalDateKey(new Date()),
   );
   const [weaknessBookFilter, setWeaknessBookFilter] = useState<string>('all');
+  const [themeTab, setThemeTab] = useState<'attempted' | 'unattempted'>('attempted');
+  const [themeSearch, setThemeSearch] = useState<string>('');
+  const [showAllThemes, setShowAllThemes] = useState<boolean>(false);
 
   const liveData = useLiveQuery(async () => {
     const [books, units, reviewCards, studyLogs, dailyStats, bookScores, settingsRec] =
@@ -141,11 +139,14 @@ export function AnalyticsScreen() {
         db.settings.get('app'),
       ]);
 
+    const activeBooks = books
+      .filter((b) => b.deletedAt == null)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+    const activeBookIdSet = new Set(activeBooks.map((b) => b.bookId));
+
     return {
-      books: books
-        .filter((b) => b.deletedAt === null)
-        .sort((a, b) => b.updatedAt - a.updatedAt),
-      units: units.filter((u) => u.deletedAt === null),
+      books: activeBooks,
+      units: units.filter((u) => u.deletedAt == null && activeBookIdSet.has(u.bookId)),
       reviewCards,
       studyLogs,
       dailyStats,
@@ -406,9 +407,9 @@ export function AnalyticsScreen() {
 
   if (!analytics) {
     return (
-      <div className="px-4 pt-5 pb-nav-safe sm:px-6 max-w-4xl mx-auto space-y-4">
+      <div className="px-4 pt-5 pb-nav-safe sm:px-6 max-w-5xl mx-auto space-y-4">
         <div className="h-10 w-44 rounded-xl bg-surface border border-border animate-pulse" />
-        <div className="h-28 rounded-2xl bg-surface border border-border animate-pulse" />
+        <div className="h-24 rounded-2xl bg-surface border border-border animate-pulse" />
         <div className="h-44 rounded-2xl bg-surface border border-border animate-pulse" />
       </div>
     );
@@ -419,19 +420,31 @@ export function AnalyticsScreen() {
     analytics.cellByDate.get(analytics.todayKey) ??
     null;
 
+  const attemptedThemes = analytics.conceptWeaknesses.filter((i) => i.attemptedCount > 0);
+  const unattemptedThemes = analytics.conceptWeaknesses.filter((i) => i.attemptedCount === 0);
+  const activeThemePool =
+    themeTab === 'attempted'
+      ? attemptedThemes.length > 0
+        ? attemptedThemes
+        : unattemptedThemes
+      : unattemptedThemes;
+  const effectiveThemeTab =
+    themeTab === 'attempted' && attemptedThemes.length === 0 && unattemptedThemes.length > 0
+      ? 'unattempted'
+      : themeTab;
+  const normalizedQuery = themeSearch.trim().toLowerCase();
+  const filteredThemes = normalizedQuery
+    ? activeThemePool.filter((item) => item.tag.toLowerCase().includes(normalizedQuery))
+    : activeThemePool;
+  const displayedThemes = showAllThemes ? filteredThemes : filteredThemes.slice(0, 5);
+
   return (
-    <div className="px-4 pt-4 pb-nav-safe sm:px-6 sm:pt-6 max-w-4xl mx-auto space-y-5">
+    <div className="px-4 pt-4 pb-nav-safe sm:px-6 sm:pt-6 max-w-5xl mx-auto space-y-4 sm:space-y-5">
       {/* Header */}
-      <header className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand">
-            <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>学習分析・ツール</span>
-          </div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink mt-0.5">
-            分析・ツール
-          </h1>
-        </div>
+      <header className="flex items-center justify-between gap-3">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink">
+          分析・ツール
+        </h1>
         <div className="flex items-center gap-2 shrink-0">
           <div className="md:hidden">
             <SyncStatusBadge compact />
@@ -450,8 +463,8 @@ export function AnalyticsScreen() {
         </div>
       </header>
 
-      {/* Studio Quick Access Cards (1-Tap to Add Material, Settings, and Guide) */}
-      <section aria-label="ツールショートカット" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      {/* Studio Quick Access: Compact 3-col bar on mobile, spacious cards on sm+ */}
+      <section aria-label="ツールショートカット" className="grid grid-cols-3 gap-2 sm:gap-3">
         <button
           type="button"
           onClick={() => {
@@ -459,18 +472,20 @@ export function AnalyticsScreen() {
             hapticTap();
             openWorkflow('import');
           }}
-          className="card-editorial rounded-2xl p-4 text-left hover:border-brand/50 transition-colors flex items-center gap-3 min-h-[76px]"
+          className="card-editorial rounded-2xl p-2.5 sm:p-4 text-center sm:text-left hover:border-brand/50 transition-colors flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 min-h-[68px]"
         >
-          <div className="h-11 w-11 rounded-xl bg-brand-soft text-brand flex items-center justify-center shrink-0">
-            <FileJson2 className="h-5 w-5" aria-hidden="true" />
+          <div className="h-9 w-9 sm:h-11 sm:w-11 rounded-xl bg-brand-soft text-brand flex items-center justify-center shrink-0">
+            <FileJson2 className="h-4.5 w-4.5 sm:h-5 sm:w-5" aria-hidden="true" />
           </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-bold text-ink">教材を追加</div>
-            <p className="text-xs text-ink-muted mt-0.5 truncate">
-              ファイル読込・貼り付け取込
+          <div className="min-w-0 sm:flex-1">
+            <div className="text-[11px] sm:text-sm font-bold text-ink whitespace-nowrap">
+              教材を追加
+            </div>
+            <p className="hidden sm:block text-xs text-ink-muted mt-0.5 truncate">
+              ファイル読込・貼り付け
             </p>
           </div>
-          <ChevronRight className="h-5 w-5 text-ink-subtle shrink-0" aria-hidden="true" />
+          <ChevronRight className="hidden sm:block h-5 w-5 text-ink-subtle shrink-0" aria-hidden="true" />
         </button>
 
         <button
@@ -480,18 +495,20 @@ export function AnalyticsScreen() {
             hapticTap();
             openSettings('learning');
           }}
-          className="card-editorial rounded-2xl p-4 text-left hover:border-brand/50 transition-colors flex items-center gap-3 min-h-[76px]"
+          className="card-editorial rounded-2xl p-2.5 sm:p-4 text-center sm:text-left hover:border-brand/50 transition-colors flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 min-h-[68px]"
         >
-          <div className="h-11 w-11 rounded-xl bg-elevated text-ink border border-border flex items-center justify-center shrink-0">
-            <Settings className="h-5 w-5" aria-hidden="true" />
+          <div className="h-9 w-9 sm:h-11 sm:w-11 rounded-xl bg-elevated text-ink border border-border flex items-center justify-center shrink-0">
+            <Settings className="h-4.5 w-4.5 sm:h-5 sm:w-5" aria-hidden="true" />
           </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-bold text-ink">設定・同期</div>
-            <p className="text-xs text-ink-muted mt-0.5 truncate">
-              表示・スマホ同期・バックアップ
+          <div className="min-w-0 sm:flex-1">
+            <div className="text-[11px] sm:text-sm font-bold text-ink whitespace-nowrap">
+              設定・同期
+            </div>
+            <p className="hidden sm:block text-xs text-ink-muted mt-0.5 truncate">
+              表示・スマホ同期・復元
             </p>
           </div>
-          <ChevronRight className="h-5 w-5 text-ink-subtle shrink-0" aria-hidden="true" />
+          <ChevronRight className="hidden sm:block h-5 w-5 text-ink-subtle shrink-0" aria-hidden="true" />
         </button>
 
         <button
@@ -501,18 +518,20 @@ export function AnalyticsScreen() {
             hapticTap();
             openGuide('materials');
           }}
-          className="card-editorial rounded-2xl p-4 text-left hover:border-brand/50 transition-colors flex items-center gap-3 min-h-[76px]"
+          className="card-editorial rounded-2xl p-2.5 sm:p-4 text-center sm:text-left hover:border-brand/50 transition-colors flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 min-h-[68px]"
         >
-          <div className="h-11 w-11 rounded-xl bg-success-soft text-success flex items-center justify-center shrink-0">
-            <HelpCircle className="h-5 w-5" aria-hidden="true" />
+          <div className="h-9 w-9 sm:h-11 sm:w-11 rounded-xl bg-success-soft text-success flex items-center justify-center shrink-0">
+            <HelpCircle className="h-4.5 w-4.5 sm:h-5 sm:w-5" aria-hidden="true" />
           </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-bold text-ink">使い方ガイド</div>
-            <p className="text-xs text-ink-muted mt-0.5 truncate">
-              教材作成プロンプト・Q&amp;A
+          <div className="min-w-0 sm:flex-1">
+            <div className="text-[11px] sm:text-sm font-bold text-ink whitespace-nowrap">
+              使い方ガイド
+            </div>
+            <p className="hidden sm:block text-xs text-ink-muted mt-0.5 truncate">
+              作り方・Q&amp;A
             </p>
           </div>
-          <ChevronRight className="h-5 w-5 text-ink-subtle shrink-0" aria-hidden="true" />
+          <ChevronRight className="hidden sm:block h-5 w-5 text-ink-subtle shrink-0" aria-hidden="true" />
         </button>
       </section>
 
@@ -566,7 +585,7 @@ export function AnalyticsScreen() {
             <span>累計学習時間</span>
           </div>
           <div className="text-lg sm:text-xl font-extrabold text-ink tabular-nums">
-            {formatDurationMinutes(analytics.totalStudyMs)}
+            {formatStudyDuration(analytics.totalStudyMs)}
           </div>
           <div className="text-[11px] font-semibold text-ink-muted tabular-nums">
             直近16週 {analytics.activeDaysLast112}日活動
@@ -602,110 +621,113 @@ export function AnalyticsScreen() {
           </div>
         </div>
 
-        {/* Scrollable Grid Container (Zero overflow at 390px) */}
-        <div className="overflow-x-auto scroll-thin pb-1 -mx-1 px-1">
-          <div className="inline-flex gap-1.5 min-w-max">
-            {/* Weekday Labels */}
-            <div className="flex flex-col gap-1 pt-5 pr-1 text-[10px] font-semibold text-ink-subtle select-none">
-              {WEEKDAY_LABELS.map((w, idx) => (
-                <span
-                  key={w}
-                  className="h-3.5 leading-[14px] text-right"
-                  style={{ opacity: idx % 2 === 1 ? 1 : 0.45 }}
-                >
-                  {w}
-                </span>
-              ))}
-            </div>
+        {/* Responsive 2-column layout on desktop so right half has zero dead space */}
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-4 items-start">
+          {/* Scrollable Grid Container (Zero overflow at 360px/390px) */}
+          <div className="overflow-x-auto scroll-thin pb-1 -mx-1 px-1">
+            <div className="inline-flex gap-1.5 min-w-max">
+              {/* Weekday Labels */}
+              <div className="flex flex-col gap-1 pt-5 pr-1 text-[10px] font-semibold text-ink-subtle select-none">
+                {WEEKDAY_LABELS.map((w, idx) => (
+                  <span
+                    key={w}
+                    className="h-3.5 leading-[14px] text-right"
+                    style={{ opacity: idx % 2 === 1 ? 1 : 0.45 }}
+                  >
+                    {w}
+                  </span>
+                ))}
+              </div>
 
-            {/* Week Columns */}
-            <div className="flex gap-1">
-              {analytics.weeks.map((week, wIdx) => {
-                const headerLabel = week.find((c) => c.monthLabel)?.monthLabel ?? '';
-                return (
-                  <div key={wIdx} className="flex flex-col gap-1">
-                    <div className="h-4 text-[10px] font-semibold text-ink-muted whitespace-nowrap leading-4">
-                      {headerLabel}
+              {/* Week Columns */}
+              <div className="flex gap-1">
+                {analytics.weeks.map((week, wIdx) => {
+                  const headerLabel = week.find((c) => c.monthLabel)?.monthLabel ?? '';
+                  return (
+                    <div key={wIdx} className="flex flex-col gap-1">
+                      <div className="h-4 text-[10px] font-semibold text-ink-muted whitespace-nowrap leading-4">
+                        {headerLabel}
+                      </div>
+                      {week.map((cell) => {
+                        const isSelected = cell.dateKey === selectedDateKey;
+                        return (
+                          <button
+                            key={cell.dateKey}
+                            type="button"
+                            disabled={cell.isFuture}
+                            onClick={() => {
+                              playTapSound();
+                              setSelectedDateKey(cell.dateKey);
+                            }}
+                            title={`${cell.dateKey}: ${cell.answered}問解答 / ${cell.xp} XP`}
+                            aria-label={`${cell.dateKey} 解答${cell.answered}問`}
+                            className={`h-3.5 w-3.5 rounded-[3px] border transition-transform ${
+                              cell.isFuture
+                                ? 'opacity-20 bg-elevated border-border cursor-default'
+                                : `${HEAT_CELL_CLASSES[cell.level]} hover:scale-125`
+                            } ${
+                              isSelected
+                                ? 'ring-2 ring-brand ring-offset-1 ring-offset-surface'
+                                : cell.isToday
+                                  ? 'ring-1 ring-ink/50'
+                                  : ''
+                            }`}
+                          />
+                        );
+                      })}
                     </div>
-                    {week.map((cell) => {
-                      const isSelected = cell.dateKey === selectedDateKey;
-                      return (
-                        <button
-                          key={cell.dateKey}
-                          type="button"
-                          disabled={cell.isFuture}
-                          onClick={() => {
-                            playTapSound();
-                            setSelectedDateKey(cell.dateKey);
-                          }}
-                          title={`${cell.dateKey}: ${cell.answered}問解答 / ${cell.xp} XP`}
-                          aria-label={`${cell.dateKey} 解答${cell.answered}問`}
-                          className={`h-3.5 w-3.5 rounded-[3px] border transition-transform ${
-                            cell.isFuture
-                              ? 'opacity-20 bg-elevated border-border cursor-default'
-                              : `${HEAT_CELL_CLASSES[cell.level]} hover:scale-125`
-                          } ${
-                            isSelected
-                              ? 'ring-2 ring-brand ring-offset-1 ring-offset-surface'
-                              : cell.isToday
-                                ? 'ring-1 ring-ink/50'
-                                : ''
-                          }`}
-                        />
-                      );
-                    })}
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Selected Day Tooltip Detail Bar */}
-        {activeCell && (
-          <div className="rounded-xl bg-elevated border border-border px-3.5 py-2.5 flex items-center justify-between gap-2 flex-wrap text-xs">
-            <div className="font-bold text-ink flex items-center gap-2">
-              <span>{formatJapaneseDate(activeCell.dateKey)}</span>
-              {activeCell.isToday && (
-                <span className="px-1.5 py-0.5 rounded-md bg-brand-soft text-brand text-[10px] font-bold">
-                  今日
-                </span>
-              )}
-              {activeCell.freezeUsed && (
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300 text-[10px] font-bold">
-                  <Snowflake className="h-3 w-3" aria-hidden="true" />
-                  フリーズ保護
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-3 text-ink-muted tabular-nums flex-wrap">
-              <span>
-                解答 <strong className="text-ink">{activeCell.answered}</strong>問
-                {activeCell.answered > 0
-                  ? `（正答率 ${Math.round((activeCell.correct / activeCell.answered) * 100)}%）`
-                  : ''}
-              </span>
-              {activeCell.lectures > 0 && (
+          {/* Selected Day Detail Panel */}
+          {activeCell && (
+            <div className="rounded-xl bg-elevated border border-border p-3.5 space-y-2 text-xs">
+              <div className="font-bold text-ink flex items-center gap-2 flex-wrap">
+                <span className="whitespace-nowrap">{formatJapaneseDate(activeCell.dateKey)}</span>
+                {activeCell.isToday && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-brand-soft text-brand text-[10px] font-bold">
+                    今日
+                  </span>
+                )}
+                {activeCell.freezeUsed && (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300 text-[10px] font-bold">
+                    <Snowflake className="h-3 w-3" aria-hidden="true" />
+                    フリーズ保護
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center lg:flex-col lg:items-start gap-3 lg:gap-1.5 text-ink-muted tabular-nums flex-wrap">
                 <span>
-                  講義 <strong className="text-ink">{activeCell.lectures}</strong>単元
+                  解答 <strong className="text-ink">{activeCell.answered}</strong>問
+                  {activeCell.answered > 0
+                    ? `（正答率 ${Math.round((activeCell.correct / activeCell.answered) * 100)}%）`
+                    : ''}
                 </span>
-              )}
-              <span className="font-bold text-brand">+{activeCell.xp} XP</span>
+                {activeCell.lectures > 0 && (
+                  <span>
+                    講義 <strong className="text-ink">{activeCell.lectures}</strong>単元
+                  </span>
+                )}
+                <span className="font-bold text-brand">+{activeCell.xp} XP</span>
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </motion.section>
 
-      {/* Concept Tag Weakness Chart */}
-      <section className="card-editorial rounded-2xl p-4 sm:p-5 space-y-4">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
+      {/* Theme-Based Weakness Chart (Top 5 Default + Attempted/Unattempted Tabs + Search) */}
+      <section className="card-editorial rounded-2xl p-4 sm:p-5 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-bold text-ink flex items-center gap-2">
+            <h2 className="text-sm sm:text-base font-bold text-ink flex items-center gap-1.5">
               <TrendingUp className="h-4 w-4 text-danger shrink-0" aria-hidden="true" />
-              <span>概念タグ別 弱点チャート</span>
+              <span className="truncate">テーマ別の弱点</span>
             </h2>
-            <p className="text-xs text-ink-muted mt-0.5">
-              タップすると、その概念タグの弱点集中演習をすぐ開始できます
+            <p className="text-[11px] sm:text-xs text-ink-muted mt-0.5 text-pretty">
+              タップして苦手なテーマだけ演習できます
             </p>
           </div>
 
@@ -713,8 +735,11 @@ export function AnalyticsScreen() {
             <select
               aria-label="弱点チャートの書籍絞り込み"
               value={weaknessBookFilter}
-              onChange={(e) => setWeaknessBookFilter(e.target.value)}
-              className="min-h-[44px] px-3 rounded-xl bg-elevated border border-border text-xs font-semibold text-ink focus:outline-none focus:border-brand"
+              onChange={(e) => {
+                setWeaknessBookFilter(e.target.value);
+                setShowAllThemes(false);
+              }}
+              className="min-h-[44px] max-w-[132px] px-2.5 rounded-xl bg-elevated border border-border text-xs font-semibold text-ink focus:outline-none focus:border-brand shrink-0"
             >
               <option value="all" className="bg-surface text-ink">
                 全書籍
@@ -733,85 +758,176 @@ export function AnalyticsScreen() {
             登録済みの問題がまだありません。教材を追加して演習を始めましょう。
           </p>
         ) : (
-          <div className="space-y-2.5">
-            {analytics.conceptWeaknesses.slice(0, 12).map((item) => {
-              const metricPct =
-                item.accuracyPct ?? item.avgRetentionPct ?? null;
-              const isWeak = metricPct !== null && metricPct < 70;
-              const isMid = metricPct !== null && metricPct >= 70 && metricPct < 85;
-              const barColor =
-                metricPct === null
-                  ? 'bg-border-strong'
-                  : isWeak
-                    ? 'bg-danger'
-                    : isMid
-                      ? 'bg-warning'
-                      : 'bg-success';
-
-              return (
+          <div className="space-y-2">
+            {/* Attempted / Unattempted Tabs + Inline Search (when > 8 themes) */}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <div
+                role="tablist"
+                aria-label="テーマ表示切替"
+                className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-elevated border border-border w-full sm:w-auto sm:min-w-[240px]"
+              >
                 <button
-                  key={item.tag}
                   type="button"
+                  role="tab"
+                  aria-selected={effectiveThemeTab === 'attempted'}
                   onClick={() => {
                     playTapSound();
-                    hapticTap();
-                    startWeaknessQuiz(
-                      item.tag,
-                      item.questionIds.slice(0, 15),
-                      item.primaryBookId,
-                    );
+                    setThemeTab('attempted');
+                    setShowAllThemes(false);
                   }}
-                  className="w-full min-h-[60px] p-3 rounded-xl bg-elevated/70 hover:bg-elevated border border-border hover:border-brand/40 text-left transition-colors space-y-2"
+                  className={`min-h-[44px] px-3 rounded-lg text-xs font-bold transition-colors tabular-nums whitespace-nowrap ${
+                    effectiveThemeTab === 'attempted'
+                      ? 'bg-surface dark:bg-slate-700 text-brand dark:text-white border border-border dark:border-slate-500/70 shadow-xs'
+                      : 'text-ink-muted hover:text-ink border border-transparent'
+                  }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0 flex items-center gap-2">
-                      <span className="text-xs sm:text-sm font-bold text-ink truncate">
-                        {item.tag}
-                      </span>
-                      <span className="text-[11px] text-ink-muted shrink-0 tabular-nums">
-                        {item.totalQuestions}問
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0 text-xs tabular-nums">
-                      <span
-                        className={`font-bold ${
-                          metricPct === null
-                            ? 'text-ink-subtle'
-                            : isWeak
-                              ? 'text-danger'
-                              : isMid
-                                ? 'text-warning'
-                                : 'text-success'
-                        }`}
-                      >
-                        {item.accuracyPct !== null
-                          ? `正答 ${item.accuracyPct}%`
-                          : '未演習'}
-                      </span>
-                      {item.avgRetentionPct !== null && (
-                        <span className="text-[11px] text-ink-muted hidden sm:inline">
-                          記憶率 {item.avgRetentionPct}%
-                        </span>
-                      )}
-                      <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-brand">
-                        <Play className="h-3 w-3 fill-current" aria-hidden="true" />
-                        演習
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Dual Visual Bar */}
-                  <div className="h-2 rounded-full bg-surface overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-[width] duration-300 ${barColor}`}
-                      style={{
-                        width: `${metricPct !== null ? Math.max(5, metricPct) : 0}%`,
-                      }}
-                    />
-                  </div>
+                  要強化（{attemptedThemes.length}）
                 </button>
-              );
-            })}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveThemeTab === 'unattempted'}
+                  onClick={() => {
+                    playTapSound();
+                    setThemeTab('unattempted');
+                    setShowAllThemes(false);
+                  }}
+                  className={`min-h-[44px] px-3 rounded-lg text-xs font-bold transition-colors tabular-nums whitespace-nowrap ${
+                    effectiveThemeTab === 'unattempted'
+                      ? 'bg-surface dark:bg-slate-700 text-brand dark:text-white border border-border dark:border-slate-500/70 shadow-xs'
+                      : 'text-ink-muted hover:text-ink border border-transparent'
+                  }`}
+                >
+                  未演習（{unattemptedThemes.length}）
+                </button>
+              </div>
+
+              {activeThemePool.length > 8 && (
+                <label className="flex items-center gap-2 min-h-[44px] px-3 rounded-xl bg-elevated border border-border flex-1">
+                  <Search className="h-4 w-4 text-ink-subtle shrink-0" aria-hidden="true" />
+                  <input
+                    type="search"
+                    value={themeSearch}
+                    onChange={(e) => {
+                      setThemeSearch(e.target.value);
+                      setShowAllThemes(false);
+                    }}
+                    placeholder="テーマを検索..."
+                    aria-label="テーマを検索"
+                    className="flex-1 min-w-0 bg-transparent text-xs text-ink placeholder:text-ink-subtle focus:outline-none"
+                  />
+                </label>
+              )}
+            </div>
+
+            {displayedThemes.length === 0 ? (
+              <p className="text-xs text-ink-muted py-4 text-center">
+                該当するテーマがありません。
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {displayedThemes.map((item) => {
+                  const metricPct =
+                    item.accuracyPct ?? item.avgRetentionPct ?? null;
+                  const isWeak = metricPct !== null && metricPct < 70;
+                  const isMid = metricPct !== null && metricPct >= 70 && metricPct < 85;
+                  const barColor =
+                    metricPct === null
+                      ? 'bg-border-strong'
+                      : isWeak
+                        ? 'bg-danger'
+                        : isMid
+                          ? 'bg-warning'
+                          : 'bg-success';
+
+                  return (
+                    <button
+                      key={item.tag}
+                      type="button"
+                      onClick={() => {
+                        playTapSound();
+                        hapticTap();
+                        startWeaknessQuiz(
+                          item.tag,
+                          item.questionIds.slice(0, 15),
+                          item.primaryBookId,
+                        );
+                      }}
+                      className="w-full min-h-[48px] px-3 py-1.5 rounded-xl bg-elevated/70 hover:bg-elevated border border-border hover:border-brand/40 text-left transition-colors space-y-1"
+                    >
+                      {/* Row 1: Full-width Theme Name (2 lines max, zero truncation) */}
+                      <div className="text-xs sm:text-sm font-bold text-ink line-clamp-2 leading-tight">
+                        {item.tag}
+                      </div>
+
+                      {/* Row 2: Metrics + Action */}
+                      <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs tabular-nums">
+                        <div className="flex items-center gap-2 text-ink-muted flex-wrap">
+                          <span>{item.totalQuestions}問</span>
+                          <span
+                            className={`font-bold ${
+                              metricPct === null
+                                ? 'text-ink-subtle'
+                                : isWeak
+                                  ? 'text-danger'
+                                  : isMid
+                                    ? 'text-warning'
+                                    : 'text-success'
+                            }`}
+                          >
+                            {item.accuracyPct !== null
+                              ? `正答 ${item.accuracyPct}%`
+                              : '未演習'}
+                          </span>
+                          {item.avgRetentionPct !== null && (
+                            <span className="text-[11px] text-ink-muted">
+                              定着率 {item.avgRetentionPct}%
+                            </span>
+                          )}
+                        </div>
+                        <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-brand shrink-0">
+                          <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+                          演習
+                        </span>
+                      </div>
+
+                      {/* Progress Bar */}
+                      <div className="h-1 rounded-full bg-surface overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-[width] duration-300 ${barColor}`}
+                          style={{
+                            width: `${metricPct !== null ? Math.max(5, metricPct) : 0}%`,
+                          }}
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {filteredThemes.length > 5 && (
+              <button
+                type="button"
+                onClick={() => {
+                  playTapSound();
+                  setShowAllThemes((v) => !v);
+                }}
+                className="w-full min-h-[44px] rounded-xl border border-border bg-elevated hover:border-border-strong text-xs font-bold text-brand inline-flex items-center justify-center gap-1.5 transition-colors tabular-nums"
+              >
+                {showAllThemes ? (
+                  <>
+                    <span>上位5件に戻す</span>
+                    <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                  </>
+                ) : (
+                  <>
+                    <span>すべて見る（残り {filteredThemes.length - 5}件）</span>
+                    <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                  </>
+                )}
+              </button>
+            )}
           </div>
         )}
       </section>
@@ -821,7 +937,7 @@ export function AnalyticsScreen() {
         <div className="flex items-center gap-2">
           <BookOpen className="h-4 w-4 text-brand shrink-0" aria-hidden="true" />
           <h2 className="text-sm sm:text-base font-bold text-ink">
-            書籍別 定着・弱点バランス
+            書籍ごとの学習状況
           </h2>
         </div>
 
@@ -882,20 +998,20 @@ export function AnalyticsScreen() {
                       </div>
                     </div>
                     <div className="rounded-lg bg-surface border border-border py-1.5 px-2">
-                      <div className="text-[10px] text-ink-muted font-medium">平均記憶率</div>
+                      <div className="text-[10px] text-ink-muted font-medium">平均定着率</div>
                       <div className="text-xs sm:text-sm font-extrabold text-ink tabular-nums">
                         {book.avgRetentionPct !== null ? `${book.avgRetentionPct}%` : '--'}
                       </div>
                     </div>
                     <div className="rounded-lg bg-surface border border-border py-1.5 px-2">
-                      <div className="text-[10px] text-ink-muted font-medium">演習網羅</div>
+                      <div className="text-[10px] text-ink-muted font-medium">網羅率</div>
                       <div className="text-xs sm:text-sm font-extrabold text-ink tabular-nums">
                         {coveragePct}%
                       </div>
                     </div>
                   </div>
 
-                  {/* Weakness Launch CTA */}
+                  {/* Weakness Launch CTA (w-full on mobile, right-aligned sm:w-auto on desktop) */}
                   <div className="flex items-center justify-end gap-2">
                     <button
                       type="button"
@@ -904,12 +1020,12 @@ export function AnalyticsScreen() {
                         playTapSound();
                         hapticTap();
                         startWeaknessQuiz(
-                          `${book.shortTitle} 弱点`,
+                          '弱点集中',
                           book.weakestQuestionIds,
                           book.bookId,
                         );
                       }}
-                      className="min-h-[44px] px-3.5 rounded-xl bg-brand-soft hover:bg-brand/15 border border-brand/30 text-brand text-xs font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-40"
+                      className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl bg-brand-soft hover:bg-brand/15 border border-brand/30 text-brand text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40"
                     >
                       <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
                       <span className="tabular-nums">

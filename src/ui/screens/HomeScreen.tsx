@@ -19,14 +19,19 @@ import {
   X,
 } from 'lucide-react';
 import { db } from '../../storage/db';
-import { updateAppSettings } from '../../storage/repository';
+import { createSampleBookUnits } from '../../storage/sampleBook';
+import { updateAppSettings, upsertUnitsBulk } from '../../storage/repository';
 import {
   DEFAULT_APP_SETTINGS,
   type BookRecord,
   type DailyStat,
   type UnitRecord,
 } from '../../domain/schema';
-import { buildReviewQueue } from '../../domain/fsrs';
+import {
+  buildReviewQueue,
+  collectActiveQuestionIds,
+  filterActiveReviewCards,
+} from '../../domain/fsrs';
 import {
   evaluateDailyRing,
   evaluateStreak,
@@ -86,6 +91,21 @@ export function HomeScreen() {
   const selectTab = useAppStore((s) => s.selectTab);
   const openWorkflow = useAppStore((s) => s.openWorkflow);
   const openGuide = useAppStore((s) => s.openGuide);
+  const pushToast = useAppStore((s) => s.pushToast);
+  const [seedingSample, setSeedingSample] = useState(false);
+
+  const handleLoadSample = async () => {
+    setSeedingSample(true);
+    try {
+      const sampleUnits = createSampleBookUnits();
+      await upsertUnitsBulk(sampleUnits);
+      pushToast('サンプル教材を読み込みました', 'success');
+    } catch {
+      pushToast('サンプル教材の読み込みに失敗しました', 'danger');
+    } finally {
+      setSeedingSample(false);
+    }
+  };
 
   const [guideBannerDismissed, setGuideBannerDismissed] = useState<boolean>(() => {
     try {
@@ -128,9 +148,9 @@ export function HomeScreen() {
     ]);
 
     const activeBooks = books
-      .filter((b) => b.deletedAt === null)
+      .filter((b) => b.deletedAt == null)
       .sort((a, b) => b.updatedAt - a.updatedAt);
-    const activeUnits = units.filter((u) => u.deletedAt === null);
+    const activeUnits = units.filter((u) => u.deletedAt == null);
 
     return {
       books: activeBooks,
@@ -170,7 +190,10 @@ export function HomeScreen() {
     const totalXp = dailyStats.reduce((sum, s) => sum + s.xpEarned, 0);
     const levelInfo = getLevelFromXp(totalXp);
 
-    const allDueQueue = buildReviewQueue(reviewCards, nowMs, {
+    const activeQuestionIds = collectActiveQuestionIds(books, units);
+    const activeReviewCards = filterActiveReviewCards(reviewCards, activeQuestionIds);
+
+    const allDueQueue = buildReviewQueue(activeReviewCards, nowMs, {
       mode: settings.reviewQueueMode,
       limit: 999,
       targetRetention: settings.targetRetention,
@@ -263,7 +286,7 @@ export function HomeScreen() {
         resumeTarget = {
           book: firstBook,
           unit: firstUnit,
-          subtitle: 'まずはアクティブ講義からスタート',
+          subtitle: 'まずは講義から始めましょう',
           primaryAction: 'lecture',
           primaryLabel: '講義を始める',
           lectureDone: completedLectureSet.has(firstUnit.unitId),
@@ -337,16 +360,16 @@ export function HomeScreen() {
     <div className="px-4 pt-4 pb-nav-safe sm:px-6 sm:pt-6 max-w-5xl mx-auto space-y-5">
       {/* Top Header */}
       <header className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 text-xs font-semibold text-ink-muted">
-            <span>{formatJapaneseToday(now)}</span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 text-xs font-semibold text-ink-muted whitespace-nowrap">
+            <span className="whitespace-nowrap">{formatJapaneseToday(now)}</span>
             <span aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1 text-brand font-bold tabular-nums">
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1 text-brand font-bold tabular-nums whitespace-nowrap">
+              <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               Lv.{levelInfo.level}
             </span>
           </div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink mt-0.5 truncate">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink mt-0.5 whitespace-nowrap">
             {getGreeting(now.getHours())}
           </h1>
         </div>
@@ -381,22 +404,61 @@ export function HomeScreen() {
         </div>
       </header>
 
+      {/* First-View Empty State when 0 Books */}
+      {books.length === 0 && (
+        <section className="card-editorial rounded-2xl p-6 text-center space-y-4">
+          <div className="h-12 w-12 rounded-2xl bg-brand-soft text-brand flex items-center justify-center mx-auto">
+            <BookOpen className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <div className="max-w-sm mx-auto space-y-1.5">
+            <h2 className="text-lg font-bold text-ink text-balance">
+              最初の教材を追加しましょう
+            </h2>
+            <p className="text-xs sm:text-sm text-ink-muted leading-relaxed text-pretty">
+              教材ファイルを取り込むか、サンプル教材ですぐに学習を試せます。
+            </p>
+          </div>
+          <div className="flex flex-col gap-2.5 max-w-xs mx-auto pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                playTapSound();
+                openWorkflow('import');
+              }}
+              className="w-full min-h-[48px] px-5 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors"
+            >
+              <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>教材を追加</span>
+            </button>
+            <button
+              type="button"
+              disabled={seedingSample}
+              onClick={() => void handleLoadSample()}
+              className="w-full min-h-[48px] px-5 rounded-xl border border-border bg-elevated hover:border-border-strong text-ink text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+            >
+              <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>サンプル教材を試す</span>
+            </button>
+          </div>
+        </section>
+      )}
+
       {/* First-Time Onboarding Guide Banner (Dismissible) */}
       {!guideBannerDismissed && (
         <section
           aria-label="はじめての使い方案内"
-          className="rounded-2xl border border-brand/25 bg-brand-soft/60 p-3.5 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          className="rounded-2xl border border-brand/25 bg-brand-soft/60 p-3.5 sm:px-4 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
           <div className="flex items-start gap-2.5 min-w-0 flex-1">
             <div className="h-9 w-9 rounded-xl bg-surface border border-brand/20 text-brand flex items-center justify-center shrink-0 mt-0.5">
               <HelpCircle className="h-4.5 w-4.5" aria-hidden="true" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-xs sm:text-sm font-bold text-ink leading-snug">
-                はじめての方へ：教材の作り方・スマホ同期ガイド
+              <div className="text-xs sm:text-sm font-bold text-ink leading-snug text-balance">
+                はじめての使い方ガイド
               </div>
-              <p className="text-[11px] text-ink-muted leading-relaxed mt-0.5">
-                Antigravity への定型プロンプトや毎日の復習のコツをアプリ内で確認できます
+              <p className="text-xs text-ink-muted leading-relaxed mt-0.5 text-pretty">
+                教材の追加方法や学習のコツ、スマホ同期の手順を確認できます。
               </p>
             </div>
             <button
@@ -433,61 +495,61 @@ export function HomeScreen() {
       )}
 
       {/* Primary Hero Grid: Today's Mission + One-Tap Resume */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* 1. Today's Mission Card */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2 }}
-          className="card-editorial rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-ink tracking-tight flex items-center gap-2">
-              <Flame className="h-4 w-4 text-amber-500" aria-hidden="true" />
-              今日のミッション
-            </h2>
-            <span className="text-xs font-semibold text-ink-muted tabular-nums">
-              累計 {levelInfo.totalXp.toLocaleString()} XP
-            </span>
-          </div>
-
-          <StreakRing
-            answered={dailyRing.answered}
-            goal={dailyRing.goal}
-            completed={dailyRing.completed}
-            currentStreak={streak.currentStreak}
-            freezesAvailable={streak.freezesAvailable}
-            streakAtRisk={streak.streakAtRisk}
-          />
-
-          {/* Level XP Progress Bar */}
-          <div className="pt-2 border-t border-border/80 space-y-1.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-ink-muted">
-                Level {levelInfo.level} 進捗
-              </span>
-              <span className="font-medium text-ink-muted tabular-nums">
-                {levelInfo.currentLevelXp} / {levelInfo.requiredForNextLevel} XP
+      {books.length > 0 && (
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* 1. Today's Mission Card */}
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2 }}
+            className="card-editorial rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-ink tracking-tight flex items-center gap-2">
+                <Flame className="h-4 w-4 text-amber-500" aria-hidden="true" />
+                今日のミッション
+              </h2>
+              <span className="text-xs font-semibold text-ink-muted tabular-nums whitespace-nowrap">
+                累計 {levelInfo.totalXp.toLocaleString()} XP
               </span>
             </div>
-            <div className="h-2 rounded-full bg-elevated overflow-hidden border border-border/60">
-              <div
-                className="h-full rounded-full bg-brand transition-[width] duration-300"
-                style={{ width: `${Math.round(levelInfo.progress * 100)}%` }}
-              />
-            </div>
-          </div>
-        </motion.div>
 
-        {/* 2. One-Tap Resume Card */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, delay: 0.04 }}
-          className="card-editorial rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 relative overflow-hidden"
-        >
-          {resumeTarget ? (
-            <>
+            <StreakRing
+              answered={dailyRing.answered}
+              goal={dailyRing.goal}
+              completed={dailyRing.completed}
+              currentStreak={streak.currentStreak}
+              freezesAvailable={streak.freezesAvailable}
+              streakAtRisk={streak.streakAtRisk}
+            />
+
+            {/* Level XP Progress Bar */}
+            <div className="pt-2 border-t border-border/80 space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-ink-muted">
+                  Lv.{levelInfo.level} 次のレベルまで
+                </span>
+                <span className="font-medium text-ink-muted tabular-nums">
+                  {levelInfo.currentLevelXp} / {levelInfo.requiredForNextLevel} XP
+                </span>
+              </div>
+              <div className="h-2 rounded-full bg-elevated overflow-hidden border border-border/60">
+                <div
+                  className="h-full rounded-full bg-brand transition-[width] duration-300"
+                  style={{ width: `${Math.round(levelInfo.progress * 100)}%` }}
+                />
+              </div>
+            </div>
+          </motion.div>
+
+          {/* 2. One-Tap Resume Card */}
+          {resumeTarget && (
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2, delay: 0.04 }}
+              className="card-editorial rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 relative overflow-hidden"
+            >
               <div
                 className="absolute inset-x-0 top-0 h-1"
                 style={{ backgroundColor: resumeTarget.book.themeColor }}
@@ -495,11 +557,11 @@ export function HomeScreen() {
 
               <div className="space-y-2.5 min-w-0">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-brand">
+                  <span className="text-xs font-bold tracking-wide text-brand">
                     前回の続きから
                   </span>
                   <span
-                    className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold text-white truncate max-w-[160px]"
+                    className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-semibold text-white truncate max-w-[160px]"
                     style={{ backgroundColor: resumeTarget.book.themeColor }}
                   >
                     {resumeTarget.book.shortTitle}
@@ -507,20 +569,22 @@ export function HomeScreen() {
                 </div>
 
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-ink-muted">
-                    Unit {resumeTarget.unit.data.unit.unit_number}
+                  <div className="text-xs font-medium text-ink-muted tabular-nums">
+                    単元 {resumeTarget.unit.data.unit.unit_number}
                     {resumeTarget.unit.data.unit.estimated_study_minutes
                       ? ` · 約${resumeTarget.unit.data.unit.estimated_study_minutes}分`
                       : ''}
                   </div>
-                  <h2 className="text-base sm:text-lg font-bold text-ink leading-snug mt-0.5 line-clamp-2">
+                  <h2 className="text-base sm:text-lg font-bold text-ink leading-snug mt-0.5 line-clamp-2 text-balance">
                     {resumeTarget.unit.data.unit.title}
                   </h2>
-                  <p className="text-xs text-ink-muted mt-1">{resumeTarget.subtitle}</p>
+                  <p className="text-xs text-ink-muted mt-1 text-pretty">
+                    {resumeTarget.subtitle}
+                  </p>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -536,14 +600,14 @@ export function HomeScreen() {
                       );
                     }
                   }}
-                  className="flex-1 min-w-[140px] min-h-[46px] px-4 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-bold flex items-center justify-center gap-2 shadow-xs transition-colors"
+                  className="min-h-[48px] px-3.5 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-bold flex items-center justify-center gap-1.5 shadow-xs transition-colors"
                 >
                   {resumeTarget.primaryAction === 'lecture' ? (
                     <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
                   ) : (
                     <Play className="h-4 w-4 shrink-0 fill-current" aria-hidden="true" />
                   )}
-                  <span>{resumeTarget.primaryLabel}</span>
+                  <span className="whitespace-nowrap">{resumeTarget.primaryLabel}</span>
                 </button>
 
                 <button
@@ -552,142 +616,124 @@ export function HomeScreen() {
                     playTapSound();
                     openBook(resumeTarget.book.bookId);
                   }}
-                  className="min-h-[46px] px-3.5 rounded-xl border border-border bg-elevated hover:bg-border/50 text-ink text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                  className="min-h-[48px] px-3.5 rounded-xl border border-border bg-elevated hover:border-border-strong text-ink text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors"
                 >
-                  <span>ロードマップ</span>
+                  <span className="whitespace-nowrap">ロードマップ</span>
                   <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                 </button>
               </div>
-            </>
-          ) : (
-            <div className="flex flex-col items-center justify-center text-center py-6 space-y-3">
-              <div className="h-11 w-11 rounded-2xl bg-brand-soft text-brand flex items-center justify-center">
-                <BookOpen className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-ink">最初の教材を追加しよう</h2>
-                <p className="text-xs text-ink-muted mt-1">
-                  チャットで作ったJSONを貼るだけで学習を始められます
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => openWorkflow('import')}
-                className="min-h-[44px] px-4 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-semibold inline-flex items-center gap-1.5 transition-colors"
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>教材を追加</span>
-              </button>
-            </div>
+            </motion.div>
           )}
-        </motion.div>
-      </section>
+        </section>
+      )}
 
-      {/* 3. Smart FSRS Review Card */}
-      <motion.section
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.2, delay: 0.08 }}
-        className="card-editorial rounded-2xl p-4 sm:p-5"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5 min-w-0">
-            <div
-              className={`h-12 w-12 rounded-2xl flex items-center justify-center shrink-0 ${
-                allDueQueue.length > 0
-                  ? 'bg-brand-soft text-brand'
-                  : 'bg-success-soft text-success'
-              }`}
-            >
-              {allDueQueue.length > 0 ? (
-                <RotateCcw className="h-6 w-6" aria-hidden="true" />
-              ) : (
-                <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
-              )}
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base font-bold text-ink tracking-tight">
-                  今日のスマート復習
-                </h2>
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-elevated border border-border text-ink-muted">
-                  自動復習 ·{' '}
-                  {settings.reviewQueueMode === 'rehab' ? 'リハビリ優先' : '忘れかけ優先'}
-                </span>
+      {/* 3. Today's Review Card (Shown only when books exist) */}
+      {books.length > 0 && (
+        <motion.section
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2, delay: 0.08 }}
+          className="card-editorial rounded-2xl p-4 sm:p-5"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5 min-w-0">
+              <div
+                className={`h-11 w-11 rounded-2xl flex items-center justify-center shrink-0 ${
+                  allDueQueue.length > 0
+                    ? 'bg-brand-soft text-brand'
+                    : 'bg-success-soft text-success'
+                }`}
+              >
+                {allDueQueue.length > 0 ? (
+                  <RotateCcw className="h-5 w-5" aria-hidden="true" />
+                ) : (
+                  <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+                )}
               </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-base font-bold text-ink tracking-tight text-balance">
+                    今日の復習
+                  </h2>
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-elevated border border-border text-ink-muted whitespace-nowrap">
+                    {settings.reviewQueueMode === 'rehab' ? '思い出しやすい順' : '忘れかけ優先'}
+                  </span>
+                </div>
 
+                {allDueQueue.length > 0 ? (
+                  <p className="text-xs sm:text-sm text-ink-muted mt-1 leading-relaxed text-pretty">
+                    復習待ちが{' '}
+                    <strong className="text-ink font-bold tabular-nums">
+                      {allDueQueue.length}問
+                    </strong>{' '}
+                    あります。
+                    {allDueQueue.length > settings.reviewSessionLimit
+                      ? `まずは ${sessionReviewQueue.length}問 から始めましょう。`
+                      : '記憶が新しいうちに定着させましょう。'}
+                  </p>
+                ) : (
+                  <p className="text-xs sm:text-sm text-ink-muted mt-1 leading-relaxed text-pretty">
+                    今日の復習はありません。新しい単元の講義や演習に進みましょう。
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
               {allDueQueue.length > 0 ? (
-                <p className="text-xs sm:text-sm text-ink-muted mt-1 leading-relaxed">
-                  今すぐ復習すべき問題が{' '}
-                  <strong className="text-ink font-bold tabular-nums">
-                    {allDueQueue.length}問
-                  </strong>{' '}
-                  あります。
-                  {allDueQueue.length > settings.reviewSessionLimit
-                    ? `負担を抑えてまず ${sessionReviewQueue.length}問 から始めましょう。`
-                    : '忘却直前の記憶を一気に定着させましょう。'}
-                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTapSound();
+                    hapticTap();
+                    startReviewQuiz({
+                      questionIds: sessionReviewQueue.map((item) => item.card.questionId),
+                      targetCount: sessionReviewQueue.length,
+                      title: `今日の復習（${sessionReviewQueue.length}問）`,
+                    });
+                  }}
+                  className="w-full sm:w-auto sm:min-w-[160px] min-h-[48px] px-5 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-bold flex items-center justify-center gap-2 shadow-xs transition-colors whitespace-nowrap tabular-nums"
+                >
+                  <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+                  <span>復習を始める（{sessionReviewQueue.length}問）</span>
+                </button>
               ) : (
-                <p className="text-xs sm:text-sm text-ink-muted mt-1 leading-relaxed">
-                  期限到達の復習カードはありません。新しい単元の講義や演習を進めましょう！
-                </p>
+                <button
+                  type="button"
+                  onClick={() => selectTab('review')}
+                  className="w-full sm:w-auto sm:min-w-[160px] min-h-[44px] px-4 rounded-xl border border-border bg-elevated hover:border-border-strong text-ink text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                >
+                  <span>復習一覧を見る</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </button>
               )}
             </div>
           </div>
+        </motion.section>
+      )}
 
-          <div className="flex items-center gap-2 shrink-0">
-            {allDueQueue.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => {
-                  playTapSound();
-                  hapticTap();
-                  startReviewQuiz({
-                    questionIds: sessionReviewQueue.map((item) => item.card.questionId),
-                    targetCount: sessionReviewQueue.length,
-                    title: `今日のスマート復習（${sessionReviewQueue.length}問）`,
-                  });
-                }}
-                className="w-full sm:w-auto min-h-[46px] px-5 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-bold flex items-center justify-center gap-2 shadow-xs transition-colors whitespace-nowrap tabular-nums"
-              >
-                <Play className="h-4 w-4 fill-current" aria-hidden="true" />
-                <span>復習スタート（{sessionReviewQueue.length}問）</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => selectTab('review')}
-                className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl border border-border bg-elevated hover:bg-border/50 text-ink text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
-              >
-                <span>復習ハブを見る</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </button>
-            )}
+      {/* 4. Weekly 7-Day Activity Bar Chart (Shown only when books exist) */}
+      {books.length > 0 && (
+        <motion.section
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2, delay: 0.12 }}
+          className="card-editorial rounded-2xl p-4 sm:p-5 space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-ink tracking-tight">
+                今週の学習記録
+              </h2>
+              <p className="text-xs text-ink-muted mt-0.5 tabular-nums">
+                直近7日: {weekTotalAnswered}問
+                {weekAccuracy !== null ? ` · 正答率 ${weekAccuracy}%` : ''}
+              </p>
+            </div>
+            <span className="text-[11px] font-medium text-ink-muted tabular-nums whitespace-nowrap">
+              目標: {settings.dailyGoal}問/日
+            </span>
           </div>
-        </div>
-      </motion.section>
-
-      {/* 4. Weekly 7-Day Activity Bar Chart */}
-      <motion.section
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.2, delay: 0.12 }}
-        className="card-editorial rounded-2xl p-4 sm:p-5 space-y-4"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-bold text-ink tracking-tight">
-              今週の学習アクティビティ
-            </h2>
-            <p className="text-xs text-ink-muted mt-0.5 tabular-nums">
-              直近7日間：{weekTotalAnswered}問解答
-              {weekAccuracy !== null ? ` · 正答率 ${weekAccuracy}%` : ''}
-            </p>
-          </div>
-          <span className="text-[11px] font-medium text-ink-muted tabular-nums">
-            目標ライン：{settings.dailyGoal}問/日
-          </span>
-        </div>
 
         {/* 7-Day Bars */}
         <div className="relative pt-3">
@@ -746,6 +792,7 @@ export function HomeScreen() {
           </div>
         </div>
       </motion.section>
+      )}
 
       {/* 5. Quick Access to My Books */}
       {books.length > 0 && (
@@ -785,7 +832,7 @@ export function HomeScreen() {
                     style={{ backgroundColor: book.themeColor }}
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-bold text-ink truncate">
+                    <div className="text-sm font-bold text-ink line-clamp-2 leading-snug">
                       {book.title}
                     </div>
                     <div className="flex items-center gap-2 mt-1 flex-wrap">

@@ -66,40 +66,64 @@ export function SyncStatusBadge({ compact = false, className = '' }: SyncStatusB
     liveMeta && shouldShowBackupReminder(liveMeta.settings, isCloudConfigured),
   );
 
-  let icon = <HardDrive className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
+  let icon = <HardDrive className="h-4 w-4 shrink-0" aria-hidden="true" />;
   let label = 'ローカル保存';
+  let dotClass = 'bg-slate-400';
   let toneClass =
-    'bg-elevated text-ink-muted border-border hover:border-border-strong';
+    'bg-surface text-ink-muted border-border hover:border-border-strong';
 
   if (!isOnline) {
-    icon = <CloudOff className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />;
+    icon = <CloudOff className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />;
     label = 'オフライン';
+    dotClass = 'bg-warning';
     toneClass =
       'bg-warning-soft text-warning border-warning/30 hover:border-warning/50';
   } else if (isSyncing) {
-    icon = <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin text-brand" aria-hidden="true" />;
+    icon = <RefreshCw className="h-4 w-4 shrink-0 animate-spin text-brand" aria-hidden="true" />;
     label = '同期中';
+    dotClass = 'bg-brand';
     toneClass =
       'bg-brand-soft text-brand border-brand/30';
   } else if (hasError) {
-    icon = <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-danger" aria-hidden="true" />;
+    icon = <AlertTriangle className="h-4 w-4 shrink-0 text-danger" aria-hidden="true" />;
     label = '同期エラー';
+    dotClass = 'bg-danger';
     toneClass =
       'bg-danger-soft text-danger border-danger/30';
   } else if (isCloudConfigured) {
-    icon = <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />;
+    icon = <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />;
     label = liveMeta?.syncStatus.lastSyncedAt
       ? compact
         ? '同期済'
         : `同期済 · ${formatRelativeSyncTime(liveMeta.syncStatus.lastSyncedAt)}`
-      : 'GitHub同期';
+      : 'クラウド同期';
+    dotClass = 'bg-success';
     toneClass =
       'bg-success-soft text-success border-success/30';
   } else if (needsBackupReminder) {
-    icon = <Cloud className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />;
+    icon = <Cloud className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />;
     label = compact ? '未同期' : 'バックアップ推奨';
+    dotClass = 'bg-warning';
     toneClass =
       'bg-warning-soft/80 text-warning border-warning/30 hover:border-warning/50';
+  }
+
+  if (compact) {
+    return (
+      <button
+        type="button"
+        onClick={() => openSettings('sync')}
+        title={`データ保存状態: ${label}`}
+        aria-label={`データ保存状態: ${label}（同期設定を開く）`}
+        className={`relative inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-xl border transition-colors shrink-0 ${toneClass} ${className}`}
+      >
+        {icon}
+        <span
+          aria-hidden="true"
+          className={`absolute top-2 right-2 h-2 w-2 rounded-full ring-2 ring-surface ${dotClass}`}
+        />
+      </button>
+    );
   }
 
   return (

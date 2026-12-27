@@ -18,7 +18,6 @@ import {
   Lightbulb,
   Play,
   RotateCcw,
-  ShieldCheck,
   Sparkles,
   Trophy,
   XCircle,
@@ -31,6 +30,7 @@ import {
 } from '../../domain/schema';
 import { FSRS_RATING } from '../../domain/fsrs';
 import { getTierIndex } from '../../domain/ranking';
+import { formatPageReference } from '../../domain/pageRef';
 import {
   evaluateDailyRing,
   evaluateStreak,
@@ -176,7 +176,7 @@ export function ResultScreen({ summary }: ResultScreenProps) {
       : null;
 
   const heroHeadline = tierPromoted
-    ? `ティア昇格！${summary.tierAfter} 到達`
+    ? `ランクアップ！${summary.tierAfter} 到達`
     : isPerfect
       ? 'パーフェクト！完璧な理解です'
       : accuracyPct >= 80
@@ -188,6 +188,22 @@ export function ResultScreen({ summary }: ResultScreenProps) {
   const uniqueRetryIds = Array.from(
     new Set(reviewTargetItems.map((i) => i.questionId)),
   );
+  const hasAbilityCard =
+    summary.scoreAfter !== undefined && summary.tierAfter !== undefined;
+  const showRoadmapCta = Boolean(summary.bookId);
+  const showRepeatUnitCta = Boolean(summary.bookId && summary.unitId);
+  const showReviewListCta = summary.mode === 'review';
+  const navCtaCount =
+    (showRoadmapCta ? 1 : 0) +
+    (showRepeatUnitCta ? 1 : 0) +
+    (showReviewListCta ? 1 : 0) +
+    1;
+  const navCtaGridClass =
+    navCtaCount <= 1
+      ? 'grid-cols-1'
+      : navCtaCount === 2
+        ? 'grid-cols-1 sm:grid-cols-2'
+        : 'grid-cols-1 sm:grid-cols-3';
 
   return (
     <div className="min-h-dvh bg-bg text-ink pb-10">
@@ -224,7 +240,7 @@ export function ResultScreen({ summary }: ResultScreenProps) {
               {tierPromoted && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200 text-xs font-bold border border-amber-300 dark:border-amber-700">
                   <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
-                  TIER UP!
+                  ランクアップ
                 </span>
               )}
             </div>
@@ -294,9 +310,15 @@ export function ResultScreen({ summary }: ResultScreenProps) {
           </div>
         </motion.section>
 
-        {/* 2. Dual Axis Cards: Effort Axis (Daily Ring & Streak) + Ability Axis (Score & Tier) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {/* Effort Axis */}
+        {/* 2. Effort & Book Score Cards (1-col if only one is present) */}
+        <div
+          className={
+            effort && hasAbilityCard
+              ? 'grid grid-cols-1 sm:grid-cols-2 gap-4'
+              : 'grid grid-cols-1 gap-4'
+          }
+        >
+          {/* Effort Card */}
           {effort && (
             <motion.section
               initial={{ opacity: 0, y: 10 }}
@@ -305,8 +327,8 @@ export function ResultScreen({ summary }: ResultScreenProps) {
               className="card-editorial rounded-2xl p-4 sm:p-5 space-y-3"
             >
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xs font-bold text-ink-muted uppercase tracking-wider">
-                  努力軸 · 継続ステータス
+                <h2 className="text-xs font-bold text-ink-muted tracking-wide">
+                  今日の学習記録
                 </h2>
                 <span className="text-xs font-bold text-brand tabular-nums">
                   Lv.{effort.levelInfo.level}
@@ -325,8 +347,8 @@ export function ResultScreen({ summary }: ResultScreenProps) {
             </motion.section>
           )}
 
-          {/* Ability Axis */}
-          {summary.scoreAfter !== undefined && summary.tierAfter !== undefined && (
+          {/* Ability Card */}
+          {hasAbilityCard && (
             <motion.section
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
@@ -334,9 +356,9 @@ export function ResultScreen({ summary }: ResultScreenProps) {
               className="card-editorial rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3"
             >
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xs font-bold text-ink-muted uppercase tracking-wider flex items-center gap-1.5">
+                <h2 className="text-xs font-bold text-ink-muted tracking-wide flex items-center gap-1.5">
                   <Award className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
-                  実力軸 · {summary.mode === 'assessment' ? '実力判定テスト結果' : '書籍スコア'}
+                  {summary.mode === 'assessment' ? '実力判定の結果' : '書籍スコア'}
                 </h2>
               </div>
 
@@ -347,10 +369,10 @@ export function ResultScreen({ summary }: ResultScreenProps) {
                     <>
                       <TierBadge tier={summary.tierBefore} size="sm" />
                       <ArrowRight className="h-4 w-4 text-ink-muted" aria-hidden="true" />
-                      <TierBadge tier={summary.tierAfter} size="md" showJapanese />
+                      <TierBadge tier={summary.tierAfter!} size="md" showJapanese />
                     </>
                   ) : (
-                    <TierBadge tier={summary.tierAfter} size="md" showJapanese />
+                    <TierBadge tier={summary.tierAfter!} size="md" showJapanese />
                   )}
                 </div>
 
@@ -382,16 +404,11 @@ export function ResultScreen({ summary }: ResultScreenProps) {
                   )}
                 </div>
 
-                {summary.mode !== 'assessment' ? (
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-soft text-success text-[11px] font-semibold border border-success/25">
-                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>通常演習・復習ではスコア絶対不減</span>
-                  </div>
-                ) : (
-                  <p className="text-[11px] text-ink-muted leading-snug">
+                {summary.mode === 'assessment' && (
+                  <p className="text-xs text-ink-muted leading-snug text-pretty">
                     {tierPromoted
-                      ? 'おめでとうございます！実力判定テストで新ティアに昇格しました。'
-                      : '今回の正誤と問題難易度に基づき実力スコアを更新しました。'}
+                      ? 'おめでとうございます！実力判定テストでランクアップしました。'
+                      : '今回の解答結果に基づき実力スコアを更新しました。'}
                   </p>
                 )}
               </div>
@@ -399,7 +416,7 @@ export function ResultScreen({ summary }: ResultScreenProps) {
           )}
         </div>
 
-        {/* 3. Primary & Secondary Navigation CTAs (44px+ thumb-friendly) */}
+        {/* 3. Primary & Secondary Navigation CTAs (Dynamic column count, zero blank gaps) */}
         <section className="space-y-2.5">
           {uniqueRetryIds.length > 0 && (
             <button
@@ -414,39 +431,53 @@ export function ResultScreen({ summary }: ResultScreenProps) {
                   title: `弱点リトライ（${uniqueRetryIds.length}問）`,
                 });
               }}
-              className="w-full min-h-[50px] px-5 rounded-2xl bg-brand hover:bg-brand-hover text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-xs transition-colors tabular-nums"
+              className="w-full min-h-[48px] px-5 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-xs transition-colors tabular-nums"
             >
-              <RotateCcw className="h-4.5 w-4.5" aria-hidden="true" />
-              <span>誤答・迷った問題だけ再挑戦（{uniqueRetryIds.length}問）</span>
+              <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>間違えた・迷った問題を再挑戦（{uniqueRetryIds.length}問）</span>
             </button>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            {summary.bookId && (
+          <div className={`grid ${navCtaGridClass} gap-2.5`}>
+            {showRoadmapCta && (
               <button
                 type="button"
                 onClick={() => {
                   playTapSound();
                   openBook(summary.bookId!);
                 }}
-                className="min-h-[46px] px-4 rounded-xl border border-border bg-surface hover:border-brand/50 text-ink text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                className="min-h-[44px] px-4 rounded-xl border border-border bg-surface hover:border-brand/50 text-ink text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
               >
                 <BookOpen className="h-4 w-4 text-brand shrink-0" aria-hidden="true" />
                 <span>ロードマップへ</span>
               </button>
             )}
 
-            {summary.bookId && summary.unitId && (
+            {showRepeatUnitCta && (
               <button
                 type="button"
                 onClick={() => {
                   playTapSound();
                   startUnitQuiz(summary.bookId!, summary.unitId!, summary.title);
                 }}
-                className="min-h-[46px] px-4 rounded-xl border border-border bg-surface hover:border-brand/50 text-ink text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                className="min-h-[44px] px-4 rounded-xl border border-border bg-surface hover:border-brand/50 text-ink text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
               >
                 <Play className="h-4 w-4 text-brand shrink-0 fill-current" aria-hidden="true" />
                 <span>もう一度演習</span>
+              </button>
+            )}
+
+            {showReviewListCta && (
+              <button
+                type="button"
+                onClick={() => {
+                  playTapSound();
+                  selectTab('review');
+                }}
+                className="min-h-[44px] px-4 rounded-xl border border-border bg-surface hover:border-brand/50 text-ink text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <RotateCcw className="h-4 w-4 text-brand shrink-0" aria-hidden="true" />
+                <span>復習一覧へ</span>
               </button>
             )}
 
@@ -456,10 +487,10 @@ export function ResultScreen({ summary }: ResultScreenProps) {
                 playTapSound();
                 selectTab('home');
               }}
-              className={`min-h-[46px] px-4 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+              className={`min-h-[44px] px-4 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
                 uniqueRetryIds.length === 0
-                  ? 'bg-brand hover:bg-brand-hover text-white shadow-xs sm:col-span-1'
-                  : 'border border-border bg-elevated hover:bg-border/50 text-ink'
+                  ? 'bg-brand hover:bg-brand-hover text-white shadow-xs'
+                  : 'border border-border bg-elevated hover:border-border-strong text-ink'
               }`}
             >
               <Home className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -475,25 +506,26 @@ export function ResultScreen({ summary }: ResultScreenProps) {
               <h2 className="text-base font-bold text-ink tracking-tight">
                 今回の演習ふりかえり
               </h2>
-              <p className="text-xs text-ink-muted mt-0.5">
-                各問題をタップすると解説と類題の判断軸を確認できます
+              <p className="text-xs text-ink-muted mt-0.5 text-pretty">
+                各問題をタップすると解説と解法のコツを確認できます
               </p>
             </div>
 
-            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-elevated border border-border self-start">
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-elevated border border-border w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => {
                   playTapSound();
                   setListFilter('review');
                 }}
-                className={`min-h-[44px] px-3 rounded-lg text-xs font-bold transition-colors tabular-nums ${
+                aria-pressed={listFilter === 'review'}
+                className={`min-h-[44px] px-3 rounded-lg text-xs font-bold transition-colors tabular-nums whitespace-nowrap ${
                   listFilter === 'review'
-                    ? 'bg-surface text-brand shadow-xs border border-border'
-                    : 'text-ink-muted hover:text-ink'
+                    ? 'bg-surface dark:bg-slate-700 text-brand dark:text-white shadow-xs border border-border dark:border-slate-500/70'
+                    : 'text-ink-muted hover:text-ink border border-transparent'
                 }`}
               >
-                誤答・要復習 ({reviewTargetItems.length})
+                要復習（{reviewTargetItems.length}）
               </button>
               <button
                 type="button"
@@ -501,13 +533,14 @@ export function ResultScreen({ summary }: ResultScreenProps) {
                   playTapSound();
                   setListFilter('all');
                 }}
-                className={`min-h-[44px] px-3 rounded-lg text-xs font-bold transition-colors tabular-nums ${
+                aria-pressed={listFilter === 'all'}
+                className={`min-h-[44px] px-3 rounded-lg text-xs font-bold transition-colors tabular-nums whitespace-nowrap ${
                   listFilter === 'all'
-                    ? 'bg-surface text-brand shadow-xs border border-border'
-                    : 'text-ink-muted hover:text-ink'
+                    ? 'bg-surface dark:bg-slate-700 text-brand dark:text-white shadow-xs border border-border dark:border-slate-500/70'
+                    : 'text-ink-muted hover:text-ink border border-transparent'
                 }`}
               >
-                すべて ({summary.items.length})
+                すべて（{summary.items.length}）
               </button>
             </div>
           </div>
@@ -592,7 +625,7 @@ export function ResultScreen({ summary }: ResultScreenProps) {
                         >
                           <div className="p-3.5 sm:p-4 space-y-3 text-xs sm:text-sm">
                             <div className="space-y-1">
-                              <div className="text-[11px] font-bold text-brand">解説・根拠</div>
+                              <div className="text-[11px] font-bold text-brand">ポイント・根拠</div>
                               <div className="text-ink leading-relaxed">
                                 <MathText html={q.explanation.core} />
                               </div>
@@ -601,7 +634,7 @@ export function ResultScreen({ summary }: ResultScreenProps) {
                             {q.explanation.distractor_analysis && (
                               <div className="space-y-1">
                                 <div className="text-[11px] font-bold text-ink-muted">
-                                  誤答の反証
+                                  間違いやすい点
                                 </div>
                                 <div className="text-ink leading-relaxed">
                                   <MathText html={q.explanation.distractor_analysis} />
@@ -616,19 +649,20 @@ export function ResultScreen({ summary }: ResultScreenProps) {
                                   aria-hidden="true"
                                 />
                                 <div className="min-w-0 flex-1 text-ink">
+                                  <div className="text-[11px] font-bold text-warning mb-0.5">
+                                    解法のコツ
+                                  </div>
                                   <MathText html={q.explanation.takeaway} />
                                 </div>
                               </div>
                             )}
 
-                            {q.source_page !== null &&
-                              q.source_page !== undefined &&
-                              String(q.source_page).trim() !== '' && (
-                                <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted tabular-nums">
-                                  <BookMarked className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>出典：p.{q.source_page}</span>
-                                </div>
-                              )}
+                            {formatPageReference(q.source_page) && (
+                              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted tabular-nums">
+                                <BookMarked className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>出典: {formatPageReference(q.source_page)}</span>
+                              </div>
+                            )}
                           </div>
                         </motion.div>
                       )}

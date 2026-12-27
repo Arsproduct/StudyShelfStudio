@@ -140,6 +140,7 @@ interface AppUIState {
   startAssessmentQuiz: (bookId: string, targetCount: number, title?: string) => void;
   startReviewQuiz: (options?: {
     bookId?: string;
+    unitId?: string;
     questionIds?: string[];
     targetCount?: number;
     title?: string;
@@ -285,9 +286,10 @@ export const useAppStore = create<AppUIState>((set, get) => ({
       name: 'quiz',
       mode: 'review',
       bookId: options.bookId,
+      unitId: options.unitId,
       questionIds: options.questionIds,
       targetCount: options.targetCount,
-      title: options.title ?? 'スマート復習',
+      title: options.title ?? '今日の復習',
     });
   },
 
@@ -298,7 +300,7 @@ export const useAppStore = create<AppUIState>((set, get) => ({
       bookId,
       conceptTag,
       questionIds,
-      title: `弱点集中：${conceptTag}`,
+      title: `弱点集中: ${conceptTag}`,
     });
   },
 

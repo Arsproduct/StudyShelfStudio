@@ -14,6 +14,8 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  ChevronDown,
+  ChevronUp,
   Edit3,
   Eye,
   Plus,
@@ -34,6 +36,7 @@ import {
   type StimulusV3,
 } from '../../domain/schema';
 import { lintUnit } from '../../domain/questionLinter';
+import { formatPageReference, normalizePageRefValue } from '../../domain/pageRef';
 import { useAppStore, type EditingQuestionTarget } from '../../store/useAppStore';
 import { MathText } from '../components/MathText';
 import { StimulusRenderer } from '../components/StimulusRenderer';
@@ -56,9 +59,9 @@ const TYPE_LABELS: Record<QuestionTypeV3, string> = {
 };
 
 const BAND_META = {
-  basic: { label: 'basic（基礎 0–39）', cls: 'bg-success-soft text-success border-success/30' },
-  standard: { label: 'standard（標準 40–70）', cls: 'bg-brand-soft text-brand border-brand/30' },
-  advanced: { label: 'advanced（応用 71–100）', cls: 'bg-warning-soft text-warning border-warning/30' },
+  basic: { label: '基礎（0–39）', short: '基礎', cls: 'bg-success-soft text-success border-success/30' },
+  standard: { label: '標準（40–70）', short: '標準', cls: 'bg-brand-soft text-brand border-brand/30' },
+  advanced: { label: '応用（71–100）', short: '応用', cls: 'bg-warning-soft text-warning border-warning/30' },
 } as const;
 
 export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProps) {
@@ -77,6 +80,9 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
   const [viewMode, setViewMode] = useState<'edit' | 'preview'>('edit');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [openExtraExplanation, setOpenExtraExplanation] = useState(false);
+  const [openMetaSection, setOpenMetaSection] = useState(false);
+  const [openStimulusSection, setOpenStimulusSection] = useState(false);
 
   // Hydrate draft when target or unit loads
   useEffect(() => {
@@ -97,6 +103,9 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
     setStimulusError(null);
     setSaveError(null);
     setViewMode('edit');
+    setOpenExtraExplanation(false);
+    setOpenMetaSection(false);
+    setOpenStimulusSection(false);
   }, [target?.unitId, target?.questionId, unitRec?.unitId]);
 
   // Parse stimulus JSON live
@@ -186,14 +195,16 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
     setSaveError(null);
 
     if (!parsedStimulus.ok) {
-      setSaveError(`stimulus JSON を修正してください: ${parsedStimulus.error}`);
+      setSaveError(`図表データ（JSON）を修正してください: ${parsedStimulus.error}`);
       return;
     }
 
+    const normalizedSourcePage = normalizePageRefValue(draft.source_page);
     const candidate: QuestionV3 = {
       ...draft,
       difficulty: Math.min(100, Math.max(1, Math.round(draft.difficulty))),
       difficulty_band: computeDifficultyBand(draft.difficulty),
+      source_page: normalizedSourcePage || null,
       stimulus: parsedStimulus.value,
     };
 
@@ -250,17 +261,14 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
                     id="question-editor-title"
                     className="text-sm sm:text-base font-bold text-ink"
                   >
-                    問題インライン編集
+                    問題の編集
                   </h2>
-                  {draft && (
+                  {draft && TYPE_LABELS[draft.type] && (
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-soft text-brand shrink-0">
                       {TYPE_LABELS[draft.type]}
                     </span>
                   )}
                 </div>
-                <p className="text-[11px] font-mono text-ink-muted truncate mt-0.5">
-                  {target.questionId}
-                </p>
               </div>
 
               <button
@@ -273,7 +281,7 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
               </button>
             </div>
 
-            {/* Edit / Live Preview Segmented Switch (44px+ touch targets, never truncates title) */}
+            {/* Edit / Live Preview Segmented Switch */}
             <div className="grid grid-cols-2 rounded-xl border border-border bg-elevated p-1 gap-1">
               <button
                 type="button"
@@ -281,10 +289,11 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
                   playTapSound();
                   setViewMode('edit');
                 }}
+                aria-pressed={viewMode === 'edit'}
                 className={`min-h-[44px] px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
                   viewMode === 'edit'
-                    ? 'bg-surface text-brand shadow-2xs border border-border/80'
-                    : 'text-ink-muted hover:text-ink'
+                    ? 'bg-surface dark:bg-slate-700 text-brand dark:text-white shadow-xs border border-border dark:border-slate-500/70'
+                    : 'text-ink-muted hover:text-ink border border-transparent'
                 }`}
               >
                 <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -296,14 +305,15 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
                   playTapSound();
                   setViewMode('preview');
                 }}
+                aria-pressed={viewMode === 'preview'}
                 className={`min-h-[44px] px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
                   viewMode === 'preview'
-                    ? 'bg-surface text-brand shadow-2xs border border-border/80'
-                    : 'text-ink-muted hover:text-ink'
+                    ? 'bg-surface dark:bg-slate-700 text-brand dark:text-white shadow-xs border border-border dark:border-slate-500/70'
+                    : 'text-ink-muted hover:text-ink border border-transparent'
                 }`}
               >
                 <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>ライブプレビュー</span>
+                <span>プレビュー</span>
               </button>
             </div>
           </div>
@@ -330,19 +340,17 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
                       #{draft.concept_tag}
                     </span>
                   )}
-                  {draft.source_page !== null &&
-                    draft.source_page !== undefined &&
-                    String(draft.source_page).trim() !== '' && (
-                      <span className="text-xs text-ink-muted">
-                        出典: p.{String(draft.source_page)}
-                      </span>
-                    )}
+                  {formatPageReference(draft.source_page) && (
+                    <span className="text-xs text-ink-muted tabular-nums">
+                      出典: {formatPageReference(draft.source_page)}
+                    </span>
+                  )}
                 </div>
 
                 {/* Prompt */}
                 <div className="card-editorial rounded-2xl p-4 space-y-3">
-                  <div className="text-[11px] font-bold text-ink-muted uppercase tracking-wider">
-                    問題文プレビュー（prompt_html）
+                  <div className="text-[11px] font-bold text-ink-muted">
+                    問題文プレビュー
                   </div>
                   <div className="text-sm sm:text-base text-ink leading-relaxed">
                     <MathText html={draft.prompt_html} />
@@ -505,17 +513,17 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
 
                 {/* Explanation Preview */}
                 <div className="card-editorial rounded-2xl p-4 space-y-3 text-sm">
-                  <div className="text-[11px] font-bold text-ink-muted uppercase tracking-wider">
+                  <div className="text-[11px] font-bold text-ink-muted">
                     解説プレビュー
                   </div>
                   <div className="space-y-1">
-                    <div className="text-xs font-bold text-brand">① 結論・核心根拠（core）</div>
+                    <div className="text-xs font-bold text-brand">ポイント・根拠</div>
                     <MathText html={draft.explanation.core} />
                   </div>
                   {draft.explanation.distractor_analysis && (
                     <div className="space-y-1">
                       <div className="text-xs font-bold text-ink-muted">
-                        ② 誤答の反証（distractor_analysis）
+                        間違いやすい点
                       </div>
                       <MathText html={draft.explanation.distractor_analysis} />
                     </div>
@@ -523,7 +531,7 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
                   {draft.explanation.takeaway && (
                     <div className="space-y-1">
                       <div className="text-xs font-bold text-success">
-                        ③ 類題の判断軸（takeaway）
+                        解法のコツ
                       </div>
                       <MathText html={draft.explanation.takeaway} />
                     </div>
@@ -535,108 +543,27 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
                  EDIT FORM PANEL
                  ============================================================ */
               <div className="space-y-4">
-                {/* Live Lint Feedback for this question */}
+                {/* Live Quality Feedback for this question */}
                 {liveValidation && liveValidation.schemaOk && liveValidation.lintIssues.length > 0 && (
                   <div className="rounded-xl border border-warning/35 bg-warning-soft/80 p-3 space-y-1 text-xs text-warning">
                     <div className="font-bold flex items-center gap-1.5">
                       <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
                       <span>
-                        この問題へのリンター指摘（{liveValidation.lintIssues.length}件 · 単元スコア {liveValidation.lintScore}点）
+                        品質チェックの指摘（{liveValidation.lintIssues.length}件 · 単元スコア {liveValidation.lintScore}点）
                       </span>
                     </div>
                     <ul className="list-disc list-inside space-y-0.5">
                       {liveValidation.lintIssues.map((iss, idx) => (
-                        <li key={idx}>
-                          [{iss.ruleId}] {iss.message}
-                        </li>
+                        <li key={idx}>{iss.message}</li>
                       ))}
                     </ul>
                   </div>
                 )}
 
-                {/* Difficulty, Concept Tag, Source Page */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="rounded-xl border border-border bg-elevated p-3 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <label
-                        htmlFor="qe-difficulty"
-                        className="text-xs font-bold text-ink"
-                      >
-                        難易度 (1–100)
-                      </label>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${BAND_META[band].cls}`}
-                      >
-                        {band}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <input
-                        id="qe-difficulty"
-                        type="range"
-                        min={1}
-                        max={100}
-                        value={Math.round(draft.difficulty)}
-                        onChange={(e) => {
-                          const v = Number(e.target.value);
-                          setDraft({
-                            ...draft,
-                            difficulty: v,
-                            difficulty_band: computeDifficultyBand(v),
-                          });
-                        }}
-                        className="flex-1 accent-brand"
-                      />
-                      <input
-                        type="number"
-                        aria-label="難易度数値"
-                        min={1}
-                        max={100}
-                        value={Math.round(draft.difficulty)}
-                        onChange={(e) => {
-                          const v = Math.min(100, Math.max(1, Number(e.target.value) || 1));
-                          setDraft({
-                            ...draft,
-                            difficulty: v,
-                            difficulty_band: computeDifficultyBand(v),
-                          });
-                        }}
-                        className="w-14 min-h-[36px] px-2 rounded-lg border border-border bg-surface text-xs font-bold text-ink text-center tabular-nums"
-                      />
-                    </div>
-                  </div>
-
-                  <label className="rounded-xl border border-border bg-elevated p-3 space-y-1.5 block">
-                    <span className="text-xs font-bold text-ink block">概念タグ</span>
-                    <input
-                      type="text"
-                      value={draft.concept_tag}
-                      onChange={(e) => setDraft({ ...draft, concept_tag: e.target.value })}
-                      className="w-full min-h-[38px] px-2.5 rounded-lg border border-border bg-surface text-xs text-ink focus:outline-none focus:border-brand"
-                    />
-                  </label>
-
-                  <label className="rounded-xl border border-border bg-elevated p-3 space-y-1.5 block">
-                    <span className="text-xs font-bold text-ink block">出典ページ</span>
-                    <input
-                      type="text"
-                      value={draft.source_page ?? ''}
-                      onChange={(e) =>
-                        setDraft({
-                          ...draft,
-                          source_page: e.target.value.trim() ? e.target.value : null,
-                        })
-                      }
-                      placeholder="例: 42-43"
-                      className="w-full min-h-[38px] px-2.5 rounded-lg border border-border bg-surface text-xs text-ink focus:outline-none focus:border-brand"
-                    />
-                  </label>
-                </div>
-
                 {/* Prompt HTML + Compact Live Math Preview */}
                 <div className="space-y-2">
                   <label htmlFor="qe-prompt" className="text-xs font-bold text-ink block">
-                    問題文（prompt_html · KaTeX $...$ 対応）
+                    問題文（数式 $...$ 対応）
                   </label>
                   <textarea
                     id="qe-prompt"
@@ -647,7 +574,7 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
                   />
                   <div className="rounded-xl border border-border bg-surface px-3 py-2 text-xs text-ink">
                     <span className="text-[10px] font-bold text-ink-muted block mb-1">
-                      数式ライブプレビュー:
+                      数式プレビュー:
                     </span>
                     <MathText html={draft.prompt_html} />
                   </div>
@@ -794,7 +721,7 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
                         );
                       })}
                       <p className="text-[11px] text-ink-muted">
-                        現在の正解数（select_count）: {draft.payload.select_count}個
+                        正解の数: {draft.payload.select_count}個
                       </p>
                     </div>
                   )}
@@ -804,7 +731,7 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
                     <div className="space-y-2.5">
                       <label className="block space-y-1">
                         <span className="text-[11px] font-semibold text-ink-muted">
-                          命題文（statement_html）
+                          命題文
                         </span>
                         <textarea
                           value={draft.payload.statement_html}
@@ -828,7 +755,7 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
                               : 'bg-surface border-border text-ink-muted'
                           }`}
                         >
-                          ○ 正しい (true)
+                          ○ 正しい
                         </button>
                         <button
                           type="button"
@@ -839,12 +766,12 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
                               : 'bg-surface border-border text-ink-muted'
                           }`}
                         >
-                          × 誤り (false)
+                          × 誤り
                         </button>
                       </div>
                       <label className="block space-y-1">
                         <span className="text-[11px] font-semibold text-ink-muted">
-                          誤りの場合の訂正文（correction_html）
+                          誤りの場合の訂正文
                         </span>
                         <input
                           type="text"
@@ -1059,7 +986,7 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
                     <div className="space-y-2.5">
                       <label className="block space-y-1">
                         <span className="text-[11px] font-semibold text-ink-muted">
-                          ヒント（prompt_hint・任意）
+                          ヒント（任意）
                         </span>
                         <input
                           type="text"
@@ -1078,7 +1005,7 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
                       </label>
                       <label className="block space-y-1">
                         <span className="text-[11px] font-semibold text-ink-muted">
-                          模範解答HTML（model_answer_html）
+                          模範解答
                         </span>
                         <textarea
                           value={draft.payload.model_answer_html}
@@ -1121,90 +1048,238 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
                   )}
                 </div>
 
-                {/* Explanation 3 Fields */}
+                {/* Primary Explanation Field */}
                 <div className="rounded-2xl border border-border bg-elevated p-3.5 space-y-3">
-                  <div className="text-xs font-bold text-ink">解説（3要素）</div>
-                  <label className="block space-y-1">
-                    <span className="text-[11px] font-semibold text-ink-muted">
-                      ① 結論・核心根拠（core）
-                    </span>
-                    <textarea
-                      value={draft.explanation.core}
-                      onChange={(e) =>
-                        setDraft({
-                          ...draft,
-                          explanation: { ...draft.explanation, core: e.target.value },
-                        })
-                      }
-                      rows={3}
-                      className="w-full rounded-xl border border-border bg-surface p-2.5 text-xs text-ink focus:outline-none focus:border-brand"
-                    />
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="text-[11px] font-semibold text-ink-muted">
-                      ② 誤答の反証（distractor_analysis）
-                    </span>
-                    <textarea
-                      value={draft.explanation.distractor_analysis}
-                      onChange={(e) =>
-                        setDraft({
-                          ...draft,
-                          explanation: {
-                            ...draft.explanation,
-                            distractor_analysis: e.target.value,
-                          },
-                        })
-                      }
-                      rows={2}
-                      className="w-full rounded-xl border border-border bg-surface p-2.5 text-xs text-ink focus:outline-none focus:border-brand"
-                    />
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="text-[11px] font-semibold text-ink-muted">
-                      ③ 類題の判断軸（takeaway）
-                    </span>
-                    <textarea
-                      value={draft.explanation.takeaway}
-                      onChange={(e) =>
-                        setDraft({
-                          ...draft,
-                          explanation: { ...draft.explanation, takeaway: e.target.value },
-                        })
-                      }
-                      rows={2}
-                      className="w-full rounded-xl border border-border bg-surface p-2.5 text-xs text-ink focus:outline-none focus:border-brand"
-                    />
-                  </label>
+                  <div className="text-xs font-bold text-ink">解説（ポイント・根拠）</div>
+                  <textarea
+                    aria-label="ポイント・根拠"
+                    value={draft.explanation.core}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        explanation: { ...draft.explanation, core: e.target.value },
+                      })
+                    }
+                    rows={3}
+                    className="w-full rounded-xl border border-border bg-surface p-2.5 text-xs text-ink focus:outline-none focus:border-brand"
+                  />
                 </div>
 
-                {/* Stimulus JSON Editor */}
-                <div className="rounded-2xl border border-border bg-elevated p-3.5 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <label htmlFor="qe-stimulus" className="text-xs font-bold text-ink">
-                      図表 stimulus JSON（xy_plot / bar / table / svg・空欄で図表なし）
-                    </label>
-                    {stimulusText.trim() && (
-                      <button
-                        type="button"
-                        onClick={() => setStimulusText('')}
-                        className="min-h-[44px] px-3 rounded-xl border border-danger/30 bg-danger-soft text-xs font-bold text-danger hover:bg-danger/15 shrink-0"
-                      >
-                        図表を削除
-                      </button>
+                {/* Collapsible Accordion 1: Supplementary Explanation */}
+                <div className="rounded-2xl border border-border bg-elevated overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playTapSound();
+                      setOpenExtraExplanation((v) => !v);
+                    }}
+                    aria-expanded={openExtraExplanation}
+                    className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-surface/60 transition-colors"
+                  >
+                    <span className="text-xs font-bold text-ink">
+                      詳細解説（間違いやすい点・解法のコツ）
+                    </span>
+                    {openExtraExplanation ? (
+                      <ChevronUp className="h-4 w-4 text-ink-muted shrink-0" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 text-ink-muted shrink-0" aria-hidden="true" />
                     )}
-                  </div>
-                  <textarea
-                    id="qe-stimulus"
-                    value={stimulusText}
-                    onChange={(e) => setStimulusText(e.target.value)}
-                    rows={5}
-                    placeholder='例: { "type": "table", "caption": "...", "headers": [...], "rows": [...] }'
-                    className="w-full rounded-xl border border-border bg-surface p-2.5 text-[11px] font-mono text-ink focus:outline-none focus:border-brand"
-                  />
-                  {stimulusError && (
-                    <div className="text-xs text-danger flex items-start gap-1.5">
-                      <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
-                      <span>{stimulusError}</span>
+                  </button>
+
+                  {openExtraExplanation && (
+                    <div className="p-3.5 pt-2 border-t border-border space-y-3">
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-semibold text-ink-muted">
+                          間違いやすい点
+                        </span>
+                        <textarea
+                          value={draft.explanation.distractor_analysis}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              explanation: {
+                                ...draft.explanation,
+                                distractor_analysis: e.target.value,
+                              },
+                            })
+                          }
+                          rows={2}
+                          className="w-full rounded-xl border border-border bg-surface p-2.5 text-xs text-ink focus:outline-none focus:border-brand"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-semibold text-ink-muted">
+                          解法のコツ
+                        </span>
+                        <textarea
+                          value={draft.explanation.takeaway}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              explanation: { ...draft.explanation, takeaway: e.target.value },
+                            })
+                          }
+                          rows={2}
+                          className="w-full rounded-xl border border-border bg-surface p-2.5 text-xs text-ink focus:outline-none focus:border-brand"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                {/* Collapsible Accordion 2: Difficulty, Theme, Source Page */}
+                <div className="rounded-2xl border border-border bg-elevated overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playTapSound();
+                      setOpenMetaSection((v) => !v);
+                    }}
+                    aria-expanded={openMetaSection}
+                    className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-surface/60 transition-colors"
+                  >
+                    <span className="text-xs font-bold text-ink">
+                      属性設定（Lv.{Math.round(draft.difficulty)} {BAND_META[band].short} · テーマ · 出典）
+                    </span>
+                    {openMetaSection ? (
+                      <ChevronUp className="h-4 w-4 text-ink-muted shrink-0" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 text-ink-muted shrink-0" aria-hidden="true" />
+                    )}
+                  </button>
+
+                  {openMetaSection && (
+                    <div className="p-3.5 pt-2 border-t border-border grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label
+                            htmlFor="qe-difficulty"
+                            className="text-xs font-bold text-ink"
+                          >
+                            難易度（1–100）
+                          </label>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${BAND_META[band].cls}`}
+                          >
+                            {BAND_META[band].short}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <input
+                            id="qe-difficulty"
+                            type="range"
+                            min={1}
+                            max={100}
+                            value={Math.round(draft.difficulty)}
+                            onChange={(e) => {
+                              const v = Number(e.target.value);
+                              setDraft({
+                                ...draft,
+                                difficulty: v,
+                                difficulty_band: computeDifficultyBand(v),
+                              });
+                            }}
+                            className="flex-1 accent-brand"
+                          />
+                          <input
+                            type="number"
+                            aria-label="難易度数値"
+                            min={1}
+                            max={100}
+                            value={Math.round(draft.difficulty)}
+                            onChange={(e) => {
+                              const v = Math.min(100, Math.max(1, Number(e.target.value) || 1));
+                              setDraft({
+                                ...draft,
+                                difficulty: v,
+                                difficulty_band: computeDifficultyBand(v),
+                              });
+                            }}
+                            className="w-14 min-h-[38px] px-2 rounded-lg border border-border bg-surface text-xs font-bold text-ink text-center tabular-nums"
+                          />
+                        </div>
+                      </div>
+
+                      <label className="space-y-1.5 block">
+                        <span className="text-xs font-bold text-ink block">テーマ</span>
+                        <input
+                          type="text"
+                          value={draft.concept_tag}
+                          onChange={(e) => setDraft({ ...draft, concept_tag: e.target.value })}
+                          className="w-full min-h-[38px] px-2.5 rounded-lg border border-border bg-surface text-xs text-ink focus:outline-none focus:border-brand"
+                        />
+                      </label>
+
+                      <label className="space-y-1.5 block">
+                        <span className="text-xs font-bold text-ink block">出典ページ</span>
+                        <input
+                          type="text"
+                          value={draft.source_page ?? ''}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              source_page: e.target.value.trim() ? e.target.value : null,
+                            })
+                          }
+                          placeholder="例: 42-43"
+                          className="w-full min-h-[38px] px-2.5 rounded-lg border border-border bg-surface text-xs text-ink focus:outline-none focus:border-brand"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                {/* Collapsible Accordion 3: Stimulus JSON Editor */}
+                <div className="rounded-2xl border border-border bg-elevated overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playTapSound();
+                      setOpenStimulusSection((v) => !v);
+                    }}
+                    aria-expanded={openStimulusSection}
+                    className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-surface/60 transition-colors"
+                  >
+                    <span className="text-xs font-bold text-ink">
+                      図表データ（上級者向け{stimulusText.trim() ? ' · 設定あり' : ''}）
+                    </span>
+                    {openStimulusSection ? (
+                      <ChevronUp className="h-4 w-4 text-ink-muted shrink-0" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 text-ink-muted shrink-0" aria-hidden="true" />
+                    )}
+                  </button>
+
+                  {openStimulusSection && (
+                    <div className="p-3.5 pt-2 border-t border-border space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label htmlFor="qe-stimulus" className="text-[11px] font-semibold text-ink-muted">
+                          図表 JSON（空欄で図表なし）
+                        </label>
+                        {stimulusText.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => setStimulusText('')}
+                            className="min-h-[44px] px-3 rounded-xl border border-danger/30 bg-danger-soft text-xs font-bold text-danger hover:bg-danger/15 shrink-0"
+                          >
+                            図表を削除
+                          </button>
+                        )}
+                      </div>
+                      <textarea
+                        id="qe-stimulus"
+                        value={stimulusText}
+                        onChange={(e) => setStimulusText(e.target.value)}
+                        rows={5}
+                        placeholder='例: { "type": "table", "caption": "...", "headers": [...], "rows": [...] }'
+                        className="w-full rounded-xl border border-border bg-surface p-2.5 text-[11px] font-mono text-ink focus:outline-none focus:border-brand"
+                      />
+                      {stimulusError && (
+                        <div className="text-xs text-danger flex items-start gap-1.5">
+                          <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>{stimulusError}</span>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1222,7 +1297,7 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
           {/* Footer */}
           <div className="px-4 py-3 sm:px-5 border-t border-border bg-elevated/60 flex items-center justify-between gap-2 shrink-0 pb-safe">
             <div className="text-[11px] text-ink-muted hidden sm:block">
-              保存時に QuestionV3Schema 検証 ＆ source_metrics 自動再集計を実行します
+              保存時に形式チェックと集計の更新を自動で行います
             </div>
             <div className="flex items-center gap-2 ml-auto">
               <button

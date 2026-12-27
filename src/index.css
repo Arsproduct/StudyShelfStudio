@@ -49,6 +49,15 @@
   --color-warning-soft: #451A03;
 }
 
+/* Guarantee WCAG AA (>= 4.5:1) contrast for white text on solid brand buttons in dark mode */
+.dark .bg-brand {
+  background-color: #2563EB;
+}
+
+.dark .hover\:bg-brand-hover:hover {
+  background-color: #1D4ED8;
+}
+
 html,
 body {
   font-family: var(--font-sans);
@@ -113,8 +122,9 @@ body {
 
 /* MathText rendered editorial HTML styling */
 .math-content {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   word-break: normal;
+  line-break: strict;
   line-height: 1.72;
 }
 
@@ -246,4 +256,13 @@ body {
 .scroll-thin::-webkit-scrollbar-thumb {
   background-color: var(--color-border-strong);
   border-radius: 9999px;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }

@@ -15,7 +15,6 @@ import {
   ChevronUp,
   Eye,
   Flame,
-  Gauge,
   HelpCircle,
   Lightbulb,
   Link2,
@@ -45,16 +44,20 @@ import {
 import {
   FSRS_RATING,
   buildReviewQueue,
+  collectActiveQuestionIds,
   createNewReviewCard,
+  filterActiveReviewCards,
   scheduleAllRatings,
   type SchedulePreview,
 } from '../../domain/fsrs';
 import {
   createInitialBookScore,
+  formatQuizHeaderTitle,
   irtProbability,
   selectNextCatQuestion,
   type AssessmentItemResult,
 } from '../../domain/ranking';
+import { formatPageReference } from '../../domain/pageRef';
 import {
   calculateAnswerXp,
   calculatePerfectSessionBonusXp,
@@ -247,27 +250,32 @@ export function QuizScreen({
           : { ...DEFAULT_APP_SETTINGS };
 
         const activeBooks = new Map(
-          allBooks.filter((b) => b.deletedAt === null).map((b) => [b.bookId, b]),
+          allBooks.filter((b) => b.deletedAt == null).map((b) => [b.bookId, b]),
         );
         const activeUnits = allUnits.filter(
-          (u) => u.deletedAt === null && activeBooks.has(u.bookId),
+          (u) => u.deletedAt == null && activeBooks.has(u.bookId),
         );
 
+        const activeQuestionIds = collectActiveQuestionIds(allBooks, allUnits);
+        const activeCards = filterActiveReviewCards(allCards, activeQuestionIds);
         const cardsMap = new Map<string, ReviewCard>(
-          allCards.map((c) => [c.questionId, c]),
+          activeCards.map((c) => [c.questionId, c]),
         );
 
         const entryByQuestionId = new Map<string, ResolvedQuestionEntry>();
+        const entryByUnitAndQuestionId = new Map<string, ResolvedQuestionEntry>();
         for (const u of activeUnits) {
           const b = activeBooks.get(u.bookId)!;
           for (const q of u.data.questions) {
-            entryByQuestionId.set(q.question_id, {
+            const resolved: ResolvedQuestionEntry = {
               question: q,
               bookId: u.bookId,
               unitId: u.unitId,
               bookShortTitle: b.shortTitle,
               unitTitle: u.data.unit.title,
-            });
+            };
+            entryByQuestionId.set(q.question_id, resolved);
+            entryByUnitAndQuestionId.set(`${u.unitId}::${q.question_id}`, resolved);
           }
         }
 
@@ -318,14 +326,16 @@ export function QuizScreen({
             catPool.length,
           );
         } else if (mode === 'review' || mode === 'weakness') {
-          modeLabel = mode === 'review' ? 'スマート復習' : '弱点集中演習';
+          modeLabel = mode === 'review' ? '復習' : '弱点集中演習';
           if (questionIds && questionIds.length > 0) {
             for (const qid of questionIds) {
-              const found = entryByQuestionId.get(qid);
+              const found =
+                (unitId ? entryByUnitAndQuestionId.get(`${unitId}::${qid}`) : undefined) ??
+                entryByQuestionId.get(qid);
               if (found) queue.push(found);
             }
           } else if (mode === 'review') {
-            const dueItems = buildReviewQueue(allCards, Date.now(), {
+            const dueItems = buildReviewQueue(activeCards, Date.now(), {
               mode: settings.reviewQueueMode,
               limit: targetCount ?? settings.reviewSessionLimit,
               targetRetention: settings.targetRetention,
@@ -345,7 +355,7 @@ export function QuizScreen({
           }
           effectiveTarget = queue.length;
           if (!title) {
-            headerTitle = mode === 'review' ? 'スマート復習' : `弱点：${conceptTag ?? '集中'}`;
+            headerTitle = mode === 'review' ? '今日の復習' : `弱点集中: ${conceptTag ?? '演習'}`;
           }
         }
 
@@ -1344,7 +1354,7 @@ export function QuizScreen({
                 <Link2 className="h-3.5 w-3.5 text-brand shrink-0" aria-hidden="true" />
                 {selectedLeftId
                   ? '右列から対応する項目をタップ'
-                  : '左列タップ → 右列タップでペア結び（再タップで解除）'}
+                  : '左と右を順にタップして結んでください（再タップで解除）'}
               </span>
               <span className="font-bold tabular-nums shrink-0">
                 {Object.keys(pairs).length}/{leftIds.length}
@@ -1553,7 +1563,7 @@ export function QuizScreen({
                 {!isAnswered && (
                   <div className="pt-2 border-t border-border space-y-2">
                     <div className="text-xs font-bold text-ink-muted text-center">
-                      自分の想起結果を選んでください
+                      答えは合っていましたか？
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <button
@@ -1568,7 +1578,7 @@ export function QuizScreen({
                         className="min-h-[52px] px-4 rounded-xl border-2 border-danger/45 bg-danger-soft hover:bg-danger/15 text-danger text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
                       >
                         <XCircle className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
-                        <span>分からなかった（Again）</span>
+                        <span>分からなかった</span>
                       </button>
 
                       <button
@@ -1583,7 +1593,7 @@ export function QuizScreen({
                         className="min-h-[52px] px-4 rounded-xl bg-success hover:opacity-95 text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-xs transition-colors"
                       >
                         <CheckCircle2 className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
-                        <span>合っていた（定着度評価へ）</span>
+                        <span>合っていた</span>
                       </button>
                     </div>
                   </div>
@@ -1625,7 +1635,7 @@ export function QuizScreen({
                 {boot.modeLabel}
               </div>
               <h1 className="text-sm font-bold text-ink truncate min-w-0">
-                {currentEntry.bookShortTitle} · {boot.headerTitle}
+                {formatQuizHeaderTitle(currentEntry.bookShortTitle, boot.headerTitle)}
               </h1>
             </div>
           </div>
@@ -1691,12 +1701,6 @@ export function QuizScreen({
                   <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-elevated border border-border text-[11px] font-semibold text-ink-muted">
                     {QUESTION_TYPE_LABELS[question.type]}
                   </span>
-                  {mode === 'assessment' && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-brand-soft text-brand text-[11px] font-bold">
-                      <Gauge className="h-3 w-3" aria-hidden="true" />
-                      適応出題
-                    </span>
-                  )}
                 </div>
 
                 {question.concept_tag && (
@@ -1790,8 +1794,10 @@ export function QuizScreen({
                     </div>
                     <div className="text-[11px] text-ink-muted truncate">
                       {evaluation.isCorrect
-                        ? '定着度を選んで次へ進みましょう'
-                        : 'FSRS復習キューに登録されます（通常演習スコア不減）'}
+                        ? '手応えを選んで次へ進みましょう'
+                        : mode === 'assessment'
+                          ? 'テスト完了後にスコアを測定します'
+                          : '復習リストに追加しました'}
                     </div>
                   </div>
                 </div>
@@ -1824,7 +1830,7 @@ export function QuizScreen({
             <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-3.5 space-y-3.5 scroll-thin">
               {/* Core Explanation */}
               <div className="space-y-1.5">
-                <div className="text-xs font-bold text-brand">結論・根拠</div>
+                <div className="text-xs font-bold text-brand">ポイント・根拠</div>
                 <div className="text-sm text-ink leading-relaxed">
                   <MathText html={question.explanation.core} />
                 </div>
@@ -1833,7 +1839,7 @@ export function QuizScreen({
               {/* Distractor Analysis */}
               {question.explanation.distractor_analysis && (
                 <div className="rounded-xl bg-elevated border border-border p-3.5 space-y-1">
-                  <div className="text-xs font-bold text-ink-muted">誤答の反証・注意点</div>
+                  <div className="text-xs font-bold text-ink-muted">間違いやすい点</div>
                   <div className="text-xs sm:text-sm text-ink leading-relaxed">
                     <MathText html={question.explanation.distractor_analysis} />
                   </div>
@@ -1845,7 +1851,7 @@ export function QuizScreen({
                 <div className="rounded-xl bg-warning-soft/75 border border-warning/30 p-3.5 flex items-start gap-2.5">
                   <Lightbulb className="h-4 w-4 text-warning shrink-0 mt-0.5" aria-hidden="true" />
                   <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="text-xs font-bold text-warning">類題の判断軸</div>
+                    <div className="text-xs font-bold text-warning">解法のコツ</div>
                     <div className="text-xs sm:text-sm text-ink leading-relaxed">
                       <MathText html={question.explanation.takeaway} />
                     </div>
@@ -1854,20 +1860,20 @@ export function QuizScreen({
               )}
 
               {/* Source Page */}
-              {question.source_page !== null &&
-                question.source_page !== undefined &&
-                String(question.source_page).trim() !== '' && (
-                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted pt-1">
-                    <BookMarked className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span className="tabular-nums">出典：p.{question.source_page}</span>
-                  </div>
-                )}
+              {formatPageReference(question.source_page) && (
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted pt-1">
+                  <BookMarked className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="tabular-nums">
+                    出典: {formatPageReference(question.source_page)}
+                  </span>
+                </div>
+              )}
             </div>
 
-            {/* Fixed One-Hand FSRS Evaluation Action Bar (shrink-0, 44px+ guaranteed) */}
+            {/* Fixed One-Hand Rating Action Bar (shrink-0, 44px+ guaranteed) */}
             <div className="shrink-0 border-t border-border bg-surface px-3 sm:px-5 pt-2.5 pb-3 pb-safe">
               {evaluation.isCorrect ? (
-                <div className="grid grid-cols-[1fr_1.55fr_1fr] gap-2">
+                <div className="grid grid-cols-[1fr_1.35fr_1fr] gap-2">
                   {/* Left: Subtle Hard */}
                   <button
                     type="button"
@@ -1875,9 +1881,13 @@ export function QuizScreen({
                     onClick={() => void handleRateAndNext(FSRS_RATING.Hard)}
                     className="min-h-[54px] px-2 py-1.5 rounded-xl border border-border bg-elevated hover:border-warning/60 hover:bg-warning-soft/50 text-ink flex flex-col items-center justify-center transition-colors disabled:opacity-50"
                   >
-                    <span className="text-xs sm:text-sm font-bold leading-tight">迷った</span>
-                    <span className="text-[10px] font-semibold text-ink-muted tabular-nums mt-0.5">
-                      Hard · {schedulePreview[FSRS_RATING.Hard].intervalLabel}
+                    <span className="text-xs sm:text-sm font-bold leading-tight whitespace-nowrap">
+                      迷った
+                    </span>
+                    <span className="text-[11px] font-semibold text-ink-muted tabular-nums mt-0.5 whitespace-nowrap">
+                      {schedulePreview[FSRS_RATING.Hard].intervalLabel === '今すぐ'
+                        ? '今すぐ'
+                        : `${schedulePreview[FSRS_RATING.Hard].intervalLabel}後`}
                     </span>
                   </button>
 
@@ -1888,11 +1898,13 @@ export function QuizScreen({
                     onClick={() => void handleRateAndNext(FSRS_RATING.Good)}
                     className="min-h-[54px] px-3 py-1.5 rounded-xl bg-brand hover:bg-brand-hover text-white shadow-sm flex flex-col items-center justify-center transition-colors disabled:opacity-50"
                   >
-                    <span className="text-sm sm:text-base font-extrabold leading-tight">
+                    <span className="text-sm sm:text-base font-extrabold leading-tight whitespace-nowrap">
                       できた
                     </span>
-                    <span className="text-[11px] font-semibold text-white/85 tabular-nums mt-0.5">
-                      Good · {schedulePreview[FSRS_RATING.Good].intervalLabel}
+                    <span className="text-[11px] font-semibold text-white/85 tabular-nums mt-0.5 whitespace-nowrap">
+                      {schedulePreview[FSRS_RATING.Good].intervalLabel === '今すぐ'
+                        ? '今すぐ'
+                        : `${schedulePreview[FSRS_RATING.Good].intervalLabel}後`}
                     </span>
                   </button>
 
@@ -1903,9 +1915,13 @@ export function QuizScreen({
                     onClick={() => void handleRateAndNext(FSRS_RATING.Easy)}
                     className="min-h-[54px] px-2 py-1.5 rounded-xl border border-border bg-elevated hover:border-success/60 hover:bg-success-soft/50 text-ink flex flex-col items-center justify-center transition-colors disabled:opacity-50"
                   >
-                    <span className="text-xs sm:text-sm font-bold leading-tight">楽勝</span>
-                    <span className="text-[10px] font-semibold text-ink-muted tabular-nums mt-0.5">
-                      Easy · {schedulePreview[FSRS_RATING.Easy].intervalLabel}
+                    <span className="text-xs sm:text-sm font-bold leading-tight whitespace-nowrap">
+                      楽勝
+                    </span>
+                    <span className="text-[11px] font-semibold text-ink-muted tabular-nums mt-0.5 whitespace-nowrap">
+                      {schedulePreview[FSRS_RATING.Easy].intervalLabel === '今すぐ'
+                        ? '今すぐ'
+                        : `${schedulePreview[FSRS_RATING.Easy].intervalLabel}後`}
                     </span>
                   </button>
                 </div>
@@ -1918,10 +1934,12 @@ export function QuizScreen({
                 >
                   <span className="text-sm sm:text-base font-extrabold inline-flex items-center gap-1.5 leading-tight">
                     <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                    次へ・再復習 (Again)
+                    次へ進む
                   </span>
                   <span className="text-[11px] font-semibold text-white/85 tabular-nums mt-0.5">
-                    次回目安 · {schedulePreview[FSRS_RATING.Again].intervalLabel}
+                    {schedulePreview[FSRS_RATING.Again].intervalLabel === '今すぐ'
+                      ? 'すぐに再復習'
+                      : `${schedulePreview[FSRS_RATING.Again].intervalLabel}後に再復習`}
                   </span>
                 </button>
               )}
@@ -1952,9 +1970,9 @@ export function QuizScreen({
             >
               <div className="space-y-1.5">
                 <h2 className="text-base font-bold text-ink">演習を中断しますか？</h2>
-                <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
+                <p className="text-xs sm:text-sm text-ink-muted leading-relaxed text-pretty">
                   {answeredItems.length > 0
-                    ? `すでに解答済みの ${answeredItems.length}問の学習履歴とFSRS記録は保存されています。`
+                    ? `解答済みの ${answeredItems.length}問の記録は保存されています。`
                     : '現在の演習を終了して前の画面に戻ります。'}
                   {mode === 'assessment'
                     ? ' 実力判定テストは最後まで完了するとスコアが更新されます。'

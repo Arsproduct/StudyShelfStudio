@@ -499,7 +499,7 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
 
     const v2UnitJson = JSON.stringify(buildV2SingleUnitFixture(), null, 2);
     await page.locator('#workflow-paste-area').fill(v2UnitJson);
-    await page.getByRole('button', { name: '内容を確認して取り込む' }).click();
+    await page.getByRole('button', { name: '確認して取り込む' }).click();
 
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
@@ -563,10 +563,10 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
       .first();
     await zeoliteCard.getByRole('button', { name: '開く', exact: true }).click();
     await expect(page.getByText('TO4四面体骨格と酸性質')).toBeVisible();
-    await expect(page.getByText('講義済')).toBeVisible();
+    await expect(page.getByText('講義完了')).toBeVisible();
 
     // Verify SVG renders inside migrated v2 unit lecture
-    await page.getByRole('button', { name: /講義 \(1\)/ }).first().click();
+    await page.getByRole('button', { name: /講義（1枚）/ }).first().click();
     await expect(page.getByText('アルミノシリケート骨格')).toBeVisible();
     await expect(page.locator('svg[role="img"], figure svg').first()).toBeVisible();
     await page.getByRole('button', { name: '講義を終了して戻る' }).click();
@@ -582,14 +582,14 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
     await sampleBookCard.getByRole('button', { name: '開く', exact: true }).click();
     await expect(page.getByText('反応速度式と活性化エネルギー')).toBeVisible();
 
-    // Unit 1.1 should NOT have "講義済" yet
+    // Unit 1.1 should NOT have "講義完了" yet
     const unit1Card = page
       .locator('article')
       .filter({ hasText: '反応速度式と活性化エネルギー' })
       .first();
-    await expect(unit1Card.getByText('講義済')).toHaveCount(0);
+    await expect(unit1Card.getByText('講義完了')).toHaveCount(0);
 
-    await unit1Card.getByRole('button', { name: /講義 \(3\)/ }).click();
+    await unit1Card.getByRole('button', { name: /講義（3枚）/ }).click();
     await expect(page.getByText('反応速度式と反応次数の決定')).toBeVisible();
 
     // Toggle Cloze Mask ("暗記シート") ON and verify individual tap reveal
@@ -626,7 +626,7 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
     await page.getByRole('button', { name: /遅い第1段階（律速段階）/ }).click();
     await expect(page.getByText('正解！しっかり理解できています。')).toBeVisible();
 
-    // Click "完了のみ" (aria-label: 講義を完了して書籍画面へ戻る) to verify "講義済" badge on roadmap
+    // Click "講義だけ完了" (aria-label: 講義を完了して書籍画面へ戻る) to verify "講義完了" badge on roadmap
     await page.getByRole('button', { name: '講義を完了して書籍画面へ戻る' }).click();
     await expect(page.getByText('学習ロードマップ')).toBeVisible({ timeout: 10_000 });
     await expect(
@@ -634,7 +634,7 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
         .locator('article')
         .filter({ hasText: '反応速度式と活性化エネルギー' })
         .first()
-        .getByText('講義済'),
+        .getByText('講義完了'),
     ).toBeVisible();
 
     // ========================================================================
@@ -649,7 +649,7 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
       .locator('article')
       .filter({ hasText: '反応速度式と活性化エネルギー' })
       .first()
-      .getByRole('button', { name: /演習 \(7問\)/ })
+      .getByRole('button', { name: /演習（7問）/ })
       .click();
 
     const sheet = page.locator('section[aria-label="解説ボトムシート"]');
@@ -686,10 +686,10 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
       (await readDbSnapshot(page)).bookScores.find((s) => s.bookId === 'sample_kinetics_01')
         ?.score ?? 0;
 
-    // Q3: true_false -> Answer WRONG intentionally (○ when answer is false) -> Again (次へ・再復習)
+    // Q3: true_false -> Answer WRONG intentionally (○ when answer is false) -> Again (次へ進む)
     await page.locator('main button').filter({ hasText: '○' }).first().click();
-    await expect(sheet.getByRole('button', { name: /次へ・再復習/ })).toBeVisible();
-    await rateAndAdvance(/次へ・再復習/);
+    await expect(sheet.getByRole('button', { name: /次へ進む/ })).toBeVisible();
+    await rateAndAdvance(/次へ進む/);
 
     // Verify normal practice WRONG answer NEVER decreases ability score!
     await expect(page.getByText('4 / 7')).toBeVisible();
@@ -761,10 +761,10 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
     await page.getByRole('button', { name: /合っていた/ }).click();
     await rateAndAdvance(/楽勝/);
 
-    // Verify Result Screen (6 / 7 correct, XP gained, non-decreasing score, streak)
+    // Verify Result Screen (6 / 7 correct, XP gained, non-decreasing score, streak, NO removed badge)
     await expect(page.getByText('今回の演習ふりかえり')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText('6 / 7 問正解')).toBeVisible();
-    await expect(page.getByText('通常演習・復習ではスコア絶対不減')).toBeVisible();
+    await expect(page.getByText('通常演習・復習ではスコア絶対不減')).toHaveCount(0);
 
     const afterQuizSnap = await readDbSnapshot(page);
     const sampleScoreAfter =
@@ -839,9 +839,9 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
 
     // Navigate to Review Hub while OFFLINE and complete a due FSRS review session with KaTeX math
     await navTab(page, '復習');
-    await expect(page.getByRole('heading', { name: '復習ハブ' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /復習を開始（\d+問）/ })).toBeVisible();
-    await page.getByRole('button', { name: /復習を開始（\d+問）/ }).click();
+    await expect(page.getByRole('heading', { name: '復習', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /復習を始める（\d+問）/ })).toBeVisible();
+    await page.getByRole('button', { name: /復習を始める（\d+問）/ }).click();
 
     // Wait for QuizScreen to mount cleanly offline, then verify KaTeX math rendered with 0 .katex-error
     await expect(page.getByRole('button', { name: '演習を終了' })).toBeVisible({ timeout: 10_000 });
@@ -867,7 +867,7 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
       expect(await page.locator('.katex-error').count()).toBe(0);
       const nextBtn = sheet
         .locator('button')
-        .filter({ hasText: /できた|次へ・再復習/ })
+        .filter({ hasText: /できた|次へ進む/ })
         .first();
       await nextBtn.click();
       await page.waitForTimeout(250);
@@ -967,7 +967,7 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
 
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(page.getByText('StudyShelf v3.0.0 完全バックアップ')).toBeVisible();
-    await expect(page.getByText(/SHA-256 検証済/)).toBeVisible();
+    await expect(page.getByText('データ整合性チェック済み')).toBeVisible();
     await page.getByRole('button', { name: 'バックアップを完全復元' }).click();
     await expect(page.getByRole('dialog')).toBeHidden({ timeout: 10_000 });
 
@@ -997,6 +997,49 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
     await expect(page.getByText('化学反応速度論と平衡の基礎')).toBeVisible();
     await expect(page.getByText('v2移行テスト：錯体化学入門')).toBeVisible();
     await expect(page.getByText('v2バックアップ資産：多孔質ゼオライト科学')).toBeVisible();
+
+    // ========================================================================
+    // (g) Plan 5.2 Gate 8: ReviewHub single-question "解く" -> ResultScreen
+    //     + Soft-deleted book ghost review-card zero check
+    // ========================================================================
+    await navTab(page, '復習');
+    await expect(page.getByRole('heading', { name: '復習', exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: /すべて/ }).click();
+    await page.getByRole('button', { name: '解く', exact: true }).first().click();
+    await expect(page.getByText('1 / 1')).toBeVisible({ timeout: 10_000 });
+    const singleRadio = page.locator('[role="radiogroup"] button').first();
+    const singleTf = page.locator('main button').filter({ hasText: '○' }).first();
+    if ((await singleRadio.count()) > 0) {
+      await singleRadio.click();
+    } else {
+      await singleTf.click();
+    }
+    await expect(sheet).toBeVisible({ timeout: 10_000 });
+    await sheet
+      .locator('button')
+      .filter({ hasText: /できた|次へ進む/ })
+      .first()
+      .click();
+    await expect(page.getByText('今回の演習ふりかえり')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('button', { name: '復習一覧へ' })).toBeVisible();
+    await page.getByRole('button', { name: '復習一覧へ' }).click();
+
+    // Soft-delete v2_zeolite_book via Settings -> 教材管理 and ensure zero ghost cards remain
+    await navTab(page, '分析');
+    await page.getByRole('button', { name: /設定・同期/ }).click();
+    await expect(page.getByText(/アプリバージョン: v3\.1/)).toBeVisible();
+    await page.getByRole('tab', { name: '教材管理' }).click();
+    const zeoliteRow = page
+      .locator('div.rounded-xl')
+      .filter({ hasText: 'v2バックアップ資産：多孔質ゼオライト科学' })
+      .first();
+    await zeoliteRow.getByRole('button', { name: '削除' }).click();
+    await zeoliteRow.getByRole('button', { name: '削除確定' }).click();
+    await expect(page.getByText('v2バックアップ資産：多孔質ゼオライト科学')).toHaveCount(0);
+
+    await navTab(page, '復習');
+    await page.getByRole('tab', { name: /すべて/ }).click();
+    await expect(page.locator('main')).not.toContainText('ゼオライトv2');
 
     // ------------------------------------------------------------------------
     // Final Zero Runtime Error Assertions

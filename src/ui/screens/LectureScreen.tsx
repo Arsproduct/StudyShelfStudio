@@ -50,6 +50,7 @@ import {
 } from '../../platform/haptics';
 import {
   TTS_RATES,
+  formatTtsRate,
   getTtsState,
   pauseTts,
   resumeTts,
@@ -73,7 +74,7 @@ function buildCardSpeechScript(card: LectureCardV3): string {
     parts.push('重要ポイント。' + card.key_points.join('。'));
   }
   if (card.memory_hook) {
-    parts.push('記憶のコツ。' + card.memory_hook);
+    parts.push('覚え方のコツ。' + card.memory_hook);
   }
   return parts.join('。 ');
 }
@@ -150,6 +151,7 @@ export function LectureScreen({
   // Touch swipe tracking refs
   const touchStartRef = useRef<{ x: number; y: number; blocked: boolean } | null>(null);
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
+  const lectureStartMsRef = useRef<number>(Date.now());
 
   // Clamp cardIndex if card count changes
   useEffect(() => {
@@ -366,7 +368,16 @@ export function LectureScreen({
     setIsCompleting(true);
     stopTts();
     try {
-      const result = await markLectureCompleted(unitId, bookId, cards.length);
+      const elapsedMs = Math.max(0, Date.now() - lectureStartMsRef.current);
+      const result = await markLectureCompleted(
+        unitId,
+        bookId,
+        cards.length,
+        Date.now(),
+        db,
+        undefined,
+        elapsedMs,
+      );
       scheduleAutoSync();
       playCelebrateSound();
       hapticSuccess();
@@ -482,7 +493,7 @@ export function LectureScreen({
             </button>
             <div className="min-w-0 flex-1">
               <div className="text-[11px] font-semibold text-ink-muted truncate">
-                {liveData.book?.shortTitle ?? liveData.unit.data.book.short_title} · Unit{' '}
+                {liveData.book?.shortTitle ?? liveData.unit.data.book.short_title} · 単元{' '}
                 {liveData.unit.data.unit.unit_number}
               </div>
               <h1 className="text-sm font-bold text-ink truncate">
@@ -495,7 +506,7 @@ export function LectureScreen({
             {liveData.alreadyCompleted && (
               <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-soft text-success text-[11px] font-semibold">
                 <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                受講済
+                講義完了
               </span>
             )}
             <span className="px-2.5 py-1 rounded-full bg-elevated border border-border text-xs font-bold text-ink tabular-nums">
@@ -616,10 +627,10 @@ export function LectureScreen({
             <button
               type="button"
               onClick={() => void handleCycleTtsRate()}
-              aria-label={`読み上げ速度切替（現在 ${ttsState.rate}倍速）`}
-              className="min-h-[44px] min-w-[48px] px-2 rounded-xl border border-border bg-elevated hover:border-brand/40 text-xs font-bold text-ink tabular-nums transition-colors"
+              aria-label={`読み上げ速度切替（現在 ${formatTtsRate(ttsState.rate)}）`}
+              className="min-h-[44px] min-w-[52px] px-2 rounded-xl border border-border bg-elevated hover:border-brand/40 text-xs font-bold text-ink tabular-nums transition-colors"
             >
-              {ttsState.rate}x
+              {formatTtsRate(ttsState.rate)}
             </button>
 
             <button
@@ -646,7 +657,7 @@ export function LectureScreen({
         ref={scrollAreaRef}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        className="flex-1 overflow-y-auto px-4 py-5 sm:px-6 pb-28"
+        className="flex-1 overflow-y-auto px-4 py-5 sm:px-6 pb-32"
       >
         <div className="max-w-3xl mx-auto">
           <AnimatePresence mode="wait" initial={false}>
@@ -743,7 +754,7 @@ export function LectureScreen({
                       <Lightbulb className="h-4.5 w-4.5" aria-hidden="true" />
                     </div>
                     <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="text-xs font-bold text-warning">記憶のフック</div>
+                      <div className="text-xs font-bold text-warning">覚え方のコツ</div>
                       <div className="text-sm text-ink leading-relaxed">
                         <MathText
                           html={preparedMemoryHook}
@@ -766,7 +777,7 @@ export function LectureScreen({
                       <HelpCircle className="h-4 w-4" aria-hidden="true" />
                     </span>
                     <span className="text-xs font-bold text-brand">
-                      1タップ ミニ確認（能動想起）
+                      ミニ確認
                     </span>
                   </div>
 
@@ -921,9 +932,9 @@ export function LectureScreen({
                   disabled={isCompleting}
                   onClick={() => void handleFinishLecture(false)}
                   aria-label="講義を完了して書籍画面へ戻る"
-                  className="min-h-[48px] px-3 rounded-xl border border-border bg-elevated hover:bg-border/50 text-ink text-xs font-semibold inline-flex items-center justify-center gap-1 shrink-0"
+                  className="min-h-[48px] px-3 rounded-xl border border-border bg-elevated hover:bg-border/50 text-ink text-xs font-semibold inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap"
                 >
-                  <span>完了のみ</span>
+                  <span>講義だけ完了</span>
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               )}

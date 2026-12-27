@@ -20,6 +20,7 @@ import { DEFAULT_APP_SETTINGS, type AppSettings } from './domain/schema';
 import { configureSound } from './platform/sound';
 import { configureHaptics } from './platform/haptics';
 import { setTtsRate, stopTts } from './platform/tts';
+import { setupAutoPwaUpdateListener } from './platform/pwaUpdate';
 import { isFullScreenRoute, useAppStore } from './store/useAppStore';
 import { BottomNav } from './ui/components/BottomNav';
 import { HomeScreen } from './ui/screens/HomeScreen';
@@ -99,6 +100,7 @@ export function App() {
     })();
 
     sharedAutoSyncScheduler.startListening();
+    const stopPwaUpdateListener = setupAutoPwaUpdateListener();
 
     const handleOnline = () => setOnline(true);
     const handleOffline = () => setOnline(false);
@@ -106,6 +108,7 @@ export function App() {
     window.addEventListener('offline', handleOffline);
 
     return () => {
+      stopPwaUpdateListener();
       sharedAutoSyncScheduler.stopListening();
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);

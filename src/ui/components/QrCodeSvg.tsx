@@ -59,8 +59,8 @@ export function QrCodeSvg({
         />
         <path d={encoded.pathData} fill="#0F172A" />
       </svg>
-      <span className="text-[10px] font-medium text-slate-500 tabular-nums">
-        オフライン生成 SVG QR · Version {encoded.version}
+      <span className="text-[10px] font-medium text-slate-500">
+        オフライン生成 QRコード
       </span>
     </div>
   );

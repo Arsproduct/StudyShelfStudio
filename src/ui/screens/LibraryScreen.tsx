@@ -10,14 +10,13 @@ import {
   Clock,
   Crown,
   HelpCircle,
-  Layers,
   Plus,
   Sparkles,
 } from 'lucide-react';
 import { db } from '../../storage/db';
 import { createSampleBookUnits } from '../../storage/sampleBook';
 import { upsertUnitsBulk } from '../../storage/repository';
-import type { ReviewCard, StructureType } from '../../domain/schema';
+import type { ReviewCard } from '../../domain/schema';
 import { computeUnitMastery } from '../../domain/gamification';
 import { useAppStore } from '../../store/useAppStore';
 import { TierBadge } from '../components/TierBadge';
@@ -25,13 +24,6 @@ import { playTapSound } from '../../platform/sound';
 import { hapticTap } from '../../platform/haptics';
 
 type LibrarySortMode = 'recent' | 'score' | 'title';
-
-const STRUCTURE_LABELS: Record<StructureType, string> = {
-  flat: 'フラット構成',
-  chapter_only: '章構成',
-  chapter_unit: '章・単元構成',
-  part_chapter_unit: '部・章・単元構成',
-};
 
 function formatLastStudied(ts: number | null): string {
   if (!ts) return '未着手';
@@ -64,8 +56,8 @@ export function LibraryScreen() {
       ]);
 
     return {
-      books: books.filter((b) => b.deletedAt === null),
-      units: units.filter((u) => u.deletedAt === null),
+      books: books.filter((b) => b.deletedAt == null),
+      units: units.filter((u) => u.deletedAt == null),
       bookScores,
       reviewCards,
       completedLectures,
@@ -193,8 +185,8 @@ export function LibraryScreen() {
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink">
             本棚
           </h1>
-          <p className="text-xs text-ink-muted mt-0.5 tabular-nums">
-            {items.length}冊の教材 · 全{totalAllQuestions}問
+          <p className="text-xs text-ink-muted mt-0.5 tabular-nums whitespace-nowrap">
+            {items.length}冊 · 全{totalAllQuestions}問
           </p>
         </div>
 
@@ -227,7 +219,11 @@ export function LibraryScreen() {
 
       {/* Sort Selector (shown when multiple books exist) */}
       {items.length > 1 && (
-        <div className="flex items-center gap-2 overflow-x-auto scroll-thin pb-1">
+        <div
+          role="tablist"
+          aria-label="教材の並び替え"
+          className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-elevated border border-border sm:max-w-md"
+        >
           {(
             [
               { id: 'recent', label: '最近学習順' },
@@ -240,11 +236,16 @@ export function LibraryScreen() {
               <button
                 key={opt.id}
                 type="button"
-                onClick={() => setSortMode(opt.id)}
-                className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  playTapSound();
+                  setSortMode(opt.id);
+                }}
+                className={`min-h-[44px] px-2.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
                   active
-                    ? 'bg-brand-soft text-brand border-brand/40'
-                    : 'bg-surface text-ink-muted border-border hover:text-ink'
+                    ? 'bg-surface dark:bg-slate-700 text-brand dark:text-white border border-border dark:border-slate-500/70 shadow-xs'
+                    : 'text-ink-muted hover:text-ink border border-transparent'
                 }`}
               >
                 {opt.label}
@@ -274,19 +275,13 @@ export function LibraryScreen() {
               <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
                 {/* Top Meta Row */}
                 <div className="space-y-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2 flex-wrap min-w-0">
-                      <span
-                        className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-bold text-white max-w-[160px] truncate"
-                        style={{ backgroundColor: item.book.themeColor }}
-                      >
-                        {item.book.shortTitle}
-                      </span>
-                      <span className="text-[11px] font-medium text-ink-muted inline-flex items-center gap-1">
-                        <Layers className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        {STRUCTURE_LABELS[item.book.structureType]}
-                      </span>
-                    </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-bold text-white max-w-[180px] truncate"
+                      style={{ backgroundColor: item.book.themeColor }}
+                    >
+                      {item.book.shortTitle}
+                    </span>
 
                     <TierBadge tier={item.tier} size="sm" />
                   </div>
@@ -366,33 +361,35 @@ export function LibraryScreen() {
         </div>
       ) : (
         /* Empty Library State */
-        <div className="card-editorial rounded-2xl p-8 text-center space-y-4">
+        <div className="card-editorial rounded-2xl p-6 sm:p-8 text-center space-y-4">
           <div className="h-14 w-14 rounded-2xl bg-brand-soft text-brand flex items-center justify-center mx-auto">
             <Sparkles className="h-7 w-7" aria-hidden="true" />
           </div>
-          <div className="max-w-md mx-auto space-y-1">
-            <h2 className="text-lg font-bold text-ink">まだ教材が登録されていません</h2>
-            <p className="text-sm text-ink-muted leading-relaxed">
-              Antigravity で作成した教材 JSON や旧版のバックアップファイルを取り込むか、サンプル教材から学習を始められます。
+          <div className="max-w-sm mx-auto space-y-1.5">
+            <h2 className="text-lg font-bold text-ink text-balance">
+              本棚に教材がありません
+            </h2>
+            <p className="text-xs sm:text-sm text-ink-muted leading-relaxed text-pretty">
+              教材ファイルを取り込むか、サンプル教材ですぐに学習を試せます。
             </p>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+          <div className="flex flex-col gap-2.5 max-w-xs mx-auto pt-1">
             <button
               type="button"
               onClick={() => openWorkflow('import')}
-              className="min-h-[44px] px-5 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-bold inline-flex items-center gap-1.5 transition-colors"
+              className="w-full min-h-[48px] px-5 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors"
             >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>教材を取り込む</span>
+              <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>教材を追加</span>
             </button>
             <button
               type="button"
               disabled={seedingSample}
               onClick={() => void handleReloadSample()}
-              className="min-h-[44px] px-5 rounded-xl border border-border bg-elevated hover:bg-border/50 text-ink text-sm font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+              className="w-full min-h-[48px] px-5 rounded-xl border border-border bg-elevated hover:border-border-strong text-ink text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
             >
-              <BookOpen className="h-4 w-4" aria-hidden="true" />
-              <span>サンプル教材を読み込む</span>
+              <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>サンプル教材を試す</span>
             </button>
           </div>
         </div>

@@ -17,17 +17,20 @@ import {
   Gauge,
   HelpCircle,
   Play,
-  ShieldCheck,
   Sparkles,
   Target,
 } from 'lucide-react';
 import { db } from '../../storage/db';
 import type { ReviewCard, StructureType, UnitRecord } from '../../domain/schema';
 import {
+  buildAssessmentCourses,
   createInitialBookScore,
   evaluateBookRank,
   HIGH_DIFFICULTY_THRESHOLD,
+  resolveAssessmentCount,
 } from '../../domain/ranking';
+import { formatPageReference } from '../../domain/pageRef';
+import { filterActiveReviewCards } from '../../domain/fsrs';
 import {
   computeUnitMastery,
   type UnitMasteryStage,
@@ -183,8 +186,6 @@ export interface BookDetailScreenProps {
   bookId: string;
 }
 
-const CAT_COUNTS = [10, 20, 30] as const;
-
 export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
   const goBack = useAppStore((s) => s.goBack);
   const openLecture = useAppStore((s) => s.openLecture);
@@ -193,9 +194,9 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
   const setEditingQuestion = useAppStore((s) => s.setEditingQuestion);
   const openGuide = useAppStore((s) => s.openGuide);
   const [selectedCatCount, setSelectedCatCount] = useState<number>(10);
-  const [collapsedChapters, setCollapsedChapters] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
+  const [chapterCollapseOverrides, setChapterCollapseOverrides] = useState<
+    ReadonlyMap<string, boolean>
+  >(() => new Map());
   const [expandedQuestionUnits, setExpandedQuestionUnits] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -220,17 +221,21 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
         db.completedLectures.where('bookId').equals(bookId).toArray(),
       ]);
 
-    if (!book || book.deletedAt !== null) {
+    if (!book || book.deletedAt != null) {
       return { found: false as const };
     }
 
-    const activeUnits = units.filter((u) => u.deletedAt === null);
+    const activeUnits = units.filter((u) => u.deletedAt == null);
+    const activeQIds = new Set(
+      activeUnits.flatMap((u) => u.data.questions.map((q) => q.question_id)),
+    );
+    const activeReviewCards = filterActiveReviewCards(reviewCards, activeQIds);
     return {
       found: true as const,
       book,
       units: activeUnits,
       bookScore: bookScore ?? createInitialBookScore(bookId),
-      reviewCards,
+      reviewCards: activeReviewCards,
       completedLectures,
     };
   }, [bookId]);
@@ -283,11 +288,10 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
     };
   }, [liveData]);
 
-  const toggleChapter = (key: string) => {
-    setCollapsedChapters((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
+  const toggleChapter = (key: string, currentlyCollapsed: boolean) => {
+    setChapterCollapseOverrides((prev) => {
+      const next = new Map(prev);
+      next.set(key, !currentlyCollapsed);
       return next;
     });
   };
@@ -320,13 +324,18 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
   const { book, bookScore, totalQuestions, rankEval, partGroups, masteryByUnit } =
     derived;
 
-  const effectiveCatCount = Math.min(selectedCatCount, Math.max(1, totalQuestions));
+  const assessmentPlan = buildAssessmentCourses(totalQuestions);
+  const effectiveCatCount = resolveAssessmentCount(totalQuestions, selectedCatCount);
+  const effectiveCourse =
+    assessmentPlan.courses.find((c) => c.count === effectiveCatCount) ??
+    assessmentPlan.courses[0] ??
+    null;
 
   return (
     <div className="pb-nav-safe">
       {/* Sticky Compact Editorial Header */}
       <header className="sticky top-0 z-20 bg-bg/90 backdrop-blur-md border-b border-border">
-        <div className="max-w-4xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
+        <div className="max-w-5xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -363,8 +372,8 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
         </div>
       </header>
 
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-5 space-y-5">
-        {/* 1. Book Ability Score + Transparent 3-Metric Promotion Checklist */}
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-5 space-y-5">
+        {/* 1. Book Ability Score + Transparent Promotion Checklist */}
         <motion.section
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
@@ -378,14 +387,13 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
           <div className="p-4 sm:p-6 space-y-5">
             {/* Title & Score Hero */}
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-              <div className="min-w-0 space-y-1.5">
-                <h1 className="text-lg sm:text-xl font-bold text-ink leading-snug">
+              <div className="min-w-0 space-y-1">
+                <h1 className="text-lg sm:text-xl font-bold text-ink leading-snug text-balance">
                   {book.title}
                 </h1>
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-soft text-success text-xs font-semibold border border-success/25">
-                  <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>通常演習・復習ではスコア絶対不減</span>
-                </div>
+                <p className="text-xs text-ink-muted tabular-nums">
+                  全{derived.units.length}単元 · 全{totalQuestions}問
+                </p>
               </div>
 
               <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0 pt-1 sm:pt-0">
@@ -401,23 +409,23 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
               </div>
             </div>
 
-            {/* Transparent 3-Metric Promotion Checklist */}
+            {/* Transparent Promotion Checklist */}
             <div className="rounded-xl bg-elevated border border-border p-4 space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-ink">
                   <Target className="h-4 w-4 text-brand shrink-0" aria-hidden="true" />
                   {rankEval.nextTier ? (
                     <span>
-                      次ティア <strong className="text-brand">{rankEval.nextTier}</strong>{' '}
-                      への昇格チェックリスト
+                      次のランク <strong className="text-brand">{rankEval.nextTier}</strong>{' '}
+                      への条件
                     </span>
                   ) : (
                     <span className="text-amber-600 dark:text-amber-400">
-                      最高ティア Grandmaster 到達！
+                      最高ランク Grandmaster 到達！
                     </span>
                   )}
                 </div>
-                <span className="text-[11px] font-semibold text-ink-muted tabular-nums">
+                <span className="text-[11px] font-semibold text-ink-muted tabular-nums whitespace-nowrap">
                   達成 {rankEval.checklist.filter((c) => c.met).length} / {rankEval.checklist.length}
                 </span>
               </div>
@@ -486,59 +494,72 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                   受験 {bookScore.assessmentCount}回
                 </span>
               </div>
-              <p className="text-xs text-ink-muted mt-1 leading-relaxed">
-                あなたの正誤に合わせて次の問題難易度を自動調整し、0〜1000点の実力スコアを精密測定します。
+              <p className="text-xs text-ink-muted mt-1 leading-relaxed text-pretty">
+                解答に合わせて難易度を調整し、0〜1000点で実力を測定します。
               </p>
+              {assessmentPlan.isSmallPool && (
+                <p className="text-[11px] text-ink-subtle mt-1 text-pretty">
+                  10問以上でより精密に測定できます。
+                </p>
+              )}
             </div>
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div
-              className="inline-flex items-center gap-1.5 p-1 rounded-xl bg-elevated border border-border self-start"
-              role="radiogroup"
-              aria-label="実力判定テストの問題数"
-            >
-              {CAT_COUNTS.map((count) => {
-                const selected = selectedCatCount === count;
-                const exceedsBook = totalQuestions > 0 && count > totalQuestions;
-                return (
-                  <button
-                    key={count}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => {
-                      playTapSound();
-                      setSelectedCatCount(count);
-                    }}
-                    className={`min-h-[44px] px-3.5 rounded-lg text-xs font-bold transition-colors tabular-nums ${
-                      selected
-                        ? 'bg-surface text-brand shadow-xs border border-border'
-                        : 'text-ink-muted hover:text-ink'
-                    }`}
-                  >
-                    {count}問{exceedsBook ? ` (最大${totalQuestions})` : ''}
-                  </button>
-                );
-              })}
-            </div>
+            {assessmentPlan.showSelector && (
+              <div
+                className={`grid gap-1 p-1 rounded-xl bg-elevated border border-border w-full sm:w-auto sm:min-w-[260px] ${
+                  assessmentPlan.courses.length === 2 ? 'grid-cols-2' : 'grid-cols-3'
+                }`}
+                role="radiogroup"
+                aria-label="実力判定テストの問題数"
+              >
+                {assessmentPlan.courses.map((course) => {
+                  const selected = effectiveCatCount === course.count;
+                  return (
+                    <button
+                      key={course.count}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => {
+                        playTapSound();
+                        setSelectedCatCount(course.count);
+                      }}
+                      className={`min-h-[44px] px-3 rounded-lg text-xs font-bold transition-colors tabular-nums whitespace-nowrap ${
+                        selected
+                          ? 'bg-surface dark:bg-slate-700 text-brand dark:text-white shadow-xs border border-border dark:border-slate-500/70'
+                          : 'text-ink-muted hover:text-ink border border-transparent'
+                      }`}
+                    >
+                      {course.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <button
               type="button"
-              disabled={totalQuestions === 0}
+              disabled={!assessmentPlan.canStart || !effectiveCourse}
               onClick={() => {
+                if (!effectiveCourse) return;
                 playTapSound();
                 hapticTap();
                 startAssessmentQuiz(
                   book.bookId,
-                  effectiveCatCount,
-                  `${book.shortTitle} 実力判定（${effectiveCatCount}問）`,
+                  effectiveCourse.count,
+                  `実力判定（${effectiveCourse.label}）`,
                 );
               }}
-              className="min-h-[46px] px-5 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-xs transition-colors disabled:opacity-40 whitespace-nowrap tabular-nums"
+              className="w-full sm:w-auto sm:min-w-[180px] min-h-[48px] px-5 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-xs transition-colors disabled:opacity-40 whitespace-nowrap tabular-nums"
             >
-              <Sparkles className="h-4 w-4" aria-hidden="true" />
-              <span>判定テスト開始（{effectiveCatCount}問）</span>
+              <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                {assessmentPlan.canStart && effectiveCourse
+                  ? `テストを始める（${effectiveCourse.label}）`
+                  : '問題がまだ登録されていません'}
+              </span>
             </button>
           </div>
         </motion.section>
@@ -573,11 +594,17 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                 )}
 
                 {partGroup.chapters.map((chapter) => {
-                  const isCollapsed = collapsedChapters.has(chapter.key);
                   const chapterClearedCount = chapter.units.filter((u) => {
                     const m = masteryByUnit.get(u.unitId);
                     return m?.stage === 'cleared' || m?.stage === 'mastered';
                   }).length;
+                  const defaultCollapsed =
+                    derived.units.length >= 6 &&
+                    chapter.units.length > 0 &&
+                    chapterClearedCount === chapter.units.length;
+                  const isCollapsed = chapterCollapseOverrides.has(chapter.key)
+                    ? Boolean(chapterCollapseOverrides.get(chapter.key))
+                    : defaultCollapsed;
 
                   return (
                     <div key={chapter.key} className="space-y-3">
@@ -585,7 +612,7 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                       {chapter.chapterTitle && (
                         <button
                           type="button"
-                          onClick={() => toggleChapter(chapter.key)}
+                          onClick={() => toggleChapter(chapter.key, isCollapsed)}
                           aria-expanded={!isCollapsed}
                           className="w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-surface border border-border hover:border-border-strong flex items-center justify-between gap-3 text-left transition-colors"
                         >
@@ -655,7 +682,7 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                                     <div className="min-w-0 space-y-1">
                                       <div className="flex items-center gap-2 flex-wrap">
                                         <span className="text-[11px] font-bold text-ink-muted tabular-nums">
-                                          Unit {u.unit.unit_number}
+                                          単元 {u.unit.unit_number}
                                         </span>
                                         <span
                                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${badgeMeta.pillClass}`}
@@ -668,15 +695,15 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                                         {mastery.lectureCompleted && (
                                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-success-soft text-success border-success/30">
                                             <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                                            講義済
+                                            講義完了
                                           </span>
                                         )}
                                       </div>
-                                      <h3 className="text-sm sm:text-base font-bold text-ink leading-snug">
+                                      <h3 className="text-sm sm:text-base font-bold text-ink leading-snug text-balance">
                                         {u.unit.title}
                                       </h3>
                                       {u.unit.subtitle && (
-                                        <div className="text-xs text-ink-muted leading-relaxed">
+                                        <div className="text-xs text-ink-muted leading-relaxed text-pretty">
                                           <MathText html={u.unit.subtitle} inline />
                                         </div>
                                       )}
@@ -691,14 +718,14 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                                           <Clock className="h-3 w-3" aria-hidden="true" />
                                           約{u.unit.estimated_study_minutes}分
                                         </span>
-                                        {u.unit.page_range && (
-                                          <span>p.{u.unit.page_range}</span>
+                                        {formatPageReference(u.unit.page_range) && (
+                                          <span>{formatPageReference(u.unit.page_range)}</span>
                                         )}
                                       </div>
                                       <span>
                                         演習 {mastery.attemptedQuestions}/{qCount}問
                                         {mastery.attemptedQuestions > 0
-                                          ? ` · 定着 ${mastery.fsrsRetainedQuestions}/${qCount}`
+                                          ? ` · 定着 ${mastery.fsrsRetainedQuestions}/${qCount}問`
                                           : ''}
                                       </span>
                                     </div>
@@ -716,8 +743,8 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                                     </div>
                                   </div>
 
-                                  {/* Lecture & Quiz Action Buttons (44px+ touch targets) */}
-                                  <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+                                  {/* Lecture & Quiz Action Buttons (44px+ touch targets, bounded width on desktop) */}
+                                  <div className="grid grid-cols-2 gap-2.5 pt-0.5 sm:max-w-md">
                                     <button
                                       type="button"
                                       disabled={cardCount === 0}
@@ -738,7 +765,7 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                                         <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
                                       )}
                                       <span className="truncate tabular-nums">
-                                        講義 ({cardCount})
+                                        講義（{cardCount}枚）
                                       </span>
                                     </button>
 
@@ -758,12 +785,12 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                                     >
                                       <Play className="h-4 w-4 shrink-0 fill-current" aria-hidden="true" />
                                       <span className="truncate tabular-nums">
-                                        演習 ({qCount}問)
+                                        演習（{qCount}問）
                                       </span>
                                     </button>
                                   </div>
 
-                                  {/* Inline Question Management Drawer (Opens QuestionEditorModal) */}
+                                  {/* Question Management Drawer (Opens QuestionEditorModal) */}
                                   {qCount > 0 && (
                                     <div className="pt-1 border-t border-border/70">
                                       <button
@@ -774,7 +801,7 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                                       >
                                         <span className="inline-flex items-center gap-1.5">
                                           <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                                          <span>問題一覧・インライン編集（{qCount}問）</span>
+                                          <span>問題一覧・編集（{qCount}問）</span>
                                         </span>
                                         {expandedQuestionUnits.has(unitRec.unitId) ? (
                                           <ChevronUp className="h-4 w-4" aria-hidden="true" />

@@ -471,7 +471,9 @@ export function ReviewHubScreen() {
             復習ハブ
           </h1>
         </div>
-        <SyncStatusBadge compact />
+        <div className="md:hidden">
+          <SyncStatusBadge compact />
+        </div>
       </header>
 
       {/* Hero Smart Queue Launcher Card */}

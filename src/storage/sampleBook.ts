@@ -104,8 +104,8 @@ function buildUnit1(): UnitV3 {
           { axis: 'y', value: 20, label: '生成物準位 (20)', style: 'dotted', color: '#059669' },
         ],
         annotations: [
-          { x: 50, y: 112, text: '無触媒 Ea = 65 kJ/mol', align: 'center' },
-          { x: 35, y: 76, text: '触媒 Ea = 28 kJ/mol', align: 'center' },
+          { x: 50, y: 114, text: '無触媒 Ea = 65 kJ/mol', align: 'center' },
+          { x: 28, y: 86, text: '触媒 Ea = 28 kJ/mol', align: 'center' },
         ],
       },
       memory_hook: '触媒は「山を低くするトンネル」だが、出発点と到着点の標高差 $\\Delta H$ は同じ。',

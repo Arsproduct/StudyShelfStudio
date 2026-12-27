@@ -1,0 +1,1219 @@
+import { test, expect, type Page } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+
+// ============================================================================
+// Phase 12: Layer 3 (3-Viewport Mechanical Layout Audit)
+//         & Layer 4 (12+ Screens Light + Dark Mode Screenshot Capture)
+// ============================================================================
+
+const SCREENSHOT_DIR = path.resolve(process.cwd(), 'qa_screenshots');
+fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+
+interface ViewportSpec {
+  id: 'mobile_390' | 'android_412' | 'desktop_1280';
+  width: number;
+  height: number;
+  captureScreenshots: boolean;
+}
+
+const VIEWPORTS: readonly ViewportSpec[] = [
+  { id: 'mobile_390', width: 390, height: 844, captureScreenshots: true },
+  { id: 'android_412', width: 412, height: 915, captureScreenshots: false },
+  { id: 'desktop_1280', width: 1280, height: 800, captureScreenshots: true },
+];
+
+interface ScreenAuditMetrics {
+  viewport: string;
+  screen: string;
+  horizontalOverflowPx: number;
+  buttonOverlaps: string[];
+  bottomNavOcclusions: string[];
+  smallTouchTargets: string[];
+  viewportClippedElements: string[];
+  katexErrors: number;
+  brokenSvgs: string[];
+  consoleErrors: string[];
+  pageErrors: string[];
+  unhandledRejections: string[];
+}
+
+const allAuditResults: ScreenAuditMetrics[] = [];
+
+// Realistic v3.0.0 unit JSON with deliberate lint violations (both auto-fixable and manual-patchable)
+const SAMPLE_BAD_UNIT_JSON = JSON.stringify(
+  {
+    schema_version: '3.0.0',
+    book: {
+      book_id: 'qa_bad_book_01',
+      title: '品質検品テスト用教材（悪問サンプル）',
+      short_title: '検品テスト',
+      theme_color: '#7C3AED',
+      structure_type: 'chapter_unit',
+    },
+    part: null,
+    chapter: {
+      chapter_id: 'qa-ch01',
+      chapter_number: '1',
+      title: '悪問リンター検証章',
+      order: 1,
+    },
+    unit: {
+      unit_id: 'qa-ch01-u01',
+      unit_number: '1.1',
+      title: '熱力学第一法則とエントロピー（悪問サンプル）',
+      subtitle: '自動修復＋パッチ差し替えUIの動作確認',
+      order: 1,
+      page_range: '1-10',
+      estimated_study_minutes: 8,
+      generated_at: '2026-12-27',
+    },
+    source_metrics: {
+      source_pages: 10,
+      estimated_char_count: 2000,
+      key_concepts_count: 1,
+      key_concepts: ['熱力学第一法則'],
+      total_cards: 99, // Deliberate mismatch (auto-fixable)
+      total_questions: 99, // Deliberate mismatch (auto-fixable)
+      difficulty_summary: {
+        min: 10,
+        max: 20,
+        avg: 15,
+        bands: {
+          basic: 99,
+          standard: 0,
+          advanced: 0,
+        },
+      },
+      type_distribution: { single_choice: 1 },
+    },
+    lecture_cards: [
+      {
+        card_id: 'qa-u01-lc01',
+        order: 1,
+        tag: '熱力学',
+        title: '内部エネルギーと仕事',
+        body_html:
+          '<p>閉じた系における内部エネルギー変化は $\\Delta U = q + w$ で表される。</p>',
+        key_points: ['$\\Delta U = q + w$'],
+        comparison_table: null,
+        stimulus: null,
+        memory_hook: 'エネルギー保存則の熱力学表現',
+      },
+    ],
+    questions: [
+      {
+        question_id: 'qa-u01-q01',
+        difficulty: 82,
+        difficulty_band: 'basic', // Deliberate band mismatch (auto-fixable)
+        discrimination: 1.1,
+        type: 'single_choice',
+        concept_tag: '熱力学第一法則',
+        prompt_html:
+          '上図および図3.2参照の内容から、断熱自由膨張で変化しないわけではない量を選べ。',
+        stimulus: null,
+        payload: {
+          choices: [
+            {
+              id: 'A',
+              text_html:
+                '理想気体の断熱自由膨張では外界への仕事も熱の出入りもゼロとなるため内部エネルギー変化がゼロかつ温度も一定に保たれる',
+            },
+            { id: 'B', text_html: '体積' },
+            { id: 'C', text_html: '圧力' },
+            { id: 'D', text_html: 'エントロピー' },
+          ],
+        },
+        answer: 'A',
+        explanation: {
+          core: '理想気体の断熱自由膨張では $q = 0, w = 0$ より $\\Delta U = 0$ である。',
+          distractor_analysis: '',
+          takeaway: '',
+        },
+        source_page: '4',
+      },
+    ],
+  },
+  null,
+  2,
+);
+
+// Runtime error collector attached per page
+interface RuntimeErrorCollector {
+  consoleErrors: string[];
+  pageErrors: string[];
+  unhandledRejections: string[];
+  snapshotAndReset: () => {
+    consoleErrors: string[];
+    pageErrors: string[];
+    unhandledRejections: string[];
+  };
+}
+
+async function attachErrorCollector(page: Page): Promise<RuntimeErrorCollector> {
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const unhandledRejections: string[] = [];
+
+  await page.addInitScript(() => {
+    const win = window as unknown as { __qaUnhandledRejections?: string[] };
+    win.__qaUnhandledRejections = [];
+    window.addEventListener('unhandledrejection', (ev) => {
+      win.__qaUnhandledRejections?.push(
+        ev.reason instanceof Error ? ev.reason.message : String(ev.reason),
+      );
+    });
+  });
+
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      consoleErrors.push(msg.text());
+    }
+  });
+  page.on('pageerror', (err) => {
+    pageErrors.push(err.message);
+  });
+
+  return {
+    consoleErrors,
+    pageErrors,
+    unhandledRejections,
+    snapshotAndReset() {
+      const snap = {
+        consoleErrors: [...consoleErrors],
+        pageErrors: [...pageErrors],
+        unhandledRejections: [...unhandledRejections],
+      };
+      consoleErrors.length = 0;
+      pageErrors.length = 0;
+      unhandledRejections.length = 0;
+      return snap;
+    },
+  };
+}
+
+async function waitForUiSettled(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    if (document.fonts?.ready) {
+      await document.fonts.ready;
+    }
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  });
+  // Allow Motion spring/fade transitions (duration 0.16–0.35s) to settle
+  await page.waitForTimeout(420);
+}
+
+interface AuditOptions {
+  /** Capture screenshot file basename (without .png) if viewport captures screenshots */
+  screenshotName?: string;
+  /** Only capture screenshot on mobile_390 (default: false) */
+  mobileOnlyScreenshot?: boolean;
+  /** Scroll to top before screenshot (default: true) */
+  scrollToTopBeforeShot?: boolean;
+  /** Optional selector to scroll into view before screenshot */
+  scrollSelectorBeforeShot?: string;
+  /** Skip bottom-nav occlusion scroll test (e.g. when fixed modal/sheet is open) */
+  isOverlayActive?: boolean;
+  /** Assert at least one chart/QR SVG has non-trivial rendered dimensions */
+  expectLargeSvgSelector?: string;
+}
+
+async function auditScreen(
+  page: Page,
+  vp: ViewportSpec,
+  screenId: string,
+  collector: RuntimeErrorCollector,
+  options: AuditOptions = {},
+): Promise<void> {
+  await waitForUiSettled(page);
+
+  // Pull any unhandled rejections recorded inside browser window
+  const winRejections = await page.evaluate(() => {
+    const win = window as unknown as { __qaUnhandledRejections?: string[] };
+    const list = [...(win.__qaUnhandledRejections ?? [])];
+    if (win.__qaUnhandledRejections) win.__qaUnhandledRejections.length = 0;
+    return list;
+  });
+
+  // 1) Check bottom-nav occlusion on mobile by scrolling to bottom (only when no overlay is open)
+  let bottomNavOcclusions: string[] = [];
+  if (vp.width < 768 && !options.isOverlayActive) {
+    bottomNavOcclusions = await page.evaluate(async () => {
+      const nav = document.querySelector<HTMLElement>(
+        'nav[aria-label="ボトムナビゲーション"]',
+      );
+      if (!nav) return [];
+      const navStyle = window.getComputedStyle(nav);
+      if (navStyle.display === 'none' || navStyle.visibility === 'hidden') return [];
+
+      const prevY = window.scrollY;
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+      const navRect = nav.getBoundingClientRect();
+      if (navRect.height <= 0) {
+        window.scrollTo(0, prevY);
+        return [];
+      }
+
+      const main = document.querySelector('main');
+      const occlusions: string[] = [];
+      if (main) {
+        const candidates = main.querySelectorAll<HTMLElement>(
+          'button, a[href], [role="button"], [role="tab"], [role="radio"], [role="switch"]',
+        );
+        for (const el of candidates) {
+          if (el.closest('[aria-hidden="true"]')) continue;
+          const style = window.getComputedStyle(el);
+          if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) {
+            continue;
+          }
+          const rect = el.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) continue;
+          // Check if the element overlaps BottomNav significantly (more than 4px vertical overlap)
+          const overlapY = Math.min(rect.bottom, navRect.bottom) - Math.max(rect.top, navRect.top);
+          const overlapX = Math.min(rect.right, navRect.right) - Math.max(rect.left, navRect.left);
+          if (overlapY > 4 && overlapX > 4) {
+            const label =
+              (el.getAttribute('aria-label') || el.innerText || el.tagName)
+                .replace(/\s+/g, ' ')
+                .trim()
+                .slice(0, 40);
+            occlusions.push(
+              `"${label}" (bottom=${Math.round(rect.bottom)} > navTop=${Math.round(navRect.top)})`,
+            );
+          }
+        }
+      }
+
+      window.scrollTo(0, prevY);
+      await new Promise((r) => requestAnimationFrame(r));
+      return occlusions;
+    });
+  }
+
+  // Optional positioning before taking screenshot and running primary geometric audit
+  if (options.scrollSelectorBeforeShot) {
+    const loc = page.locator(options.scrollSelectorBeforeShot).first();
+    if (await loc.count()) {
+      await loc.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        const targetY = Math.max(0, window.scrollY + rect.top - 72);
+        window.scrollTo({ top: targetY, behavior: 'instant' as ScrollBehavior });
+      });
+      await page.waitForTimeout(220);
+    }
+  } else if (options.scrollToTopBeforeShot !== false && !options.isOverlayActive) {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(120);
+  }
+
+  // 2) Run comprehensive DOM geometry & rendering checks
+  const domAudit = await page.evaluate((expectLargeSvgSel) => {
+    const vw = document.documentElement.clientWidth;
+    const vh = window.innerHeight;
+    const horizontalOverflowPx = Math.max(
+      0,
+      document.documentElement.scrollWidth - vw,
+      document.body.scrollWidth - vw,
+    );
+
+    const katexErrors = document.querySelectorAll('.katex-error').length;
+
+    // Determine active top-level layer (dialog > bottom sheet > page)
+    const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).filter(
+      (d) => {
+        const s = window.getComputedStyle(d);
+        return s.display !== 'none' && s.visibility !== 'hidden';
+      },
+    );
+    const activeDialog = dialogs.length > 0 ? dialogs[dialogs.length - 1]! : null;
+    const activeSheet = !activeDialog
+      ? document.querySelector<HTMLElement>('section[aria-label="解説ボトムシート"]')
+      : null;
+
+    // Helper: check if element is inside an intentionally horizontally scrollable container
+    const isInsideHorizontalScroller = (el: HTMLElement): boolean => {
+      let cur: HTMLElement | null = el.parentElement;
+      while (cur && cur !== document.body) {
+        const st = window.getComputedStyle(cur);
+        if (
+          (st.overflowX === 'auto' || st.overflowX === 'scroll') &&
+          cur.scrollWidth > cur.clientWidth + 2
+        ) {
+          return true;
+        }
+        cur = cur.parentElement;
+      }
+      return false;
+    };
+
+    const isVisibleElement = (el: Element): boolean => {
+      if (el.closest('[aria-hidden="true"]')) return false;
+      const st = window.getComputedStyle(el);
+      if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) {
+        return false;
+      }
+      // Check ancestor opacity / collapsed accordion (height: 0 + overflow: hidden)
+      let cur: HTMLElement | null = el.parentElement;
+      while (cur && cur !== document.body) {
+        const pst = window.getComputedStyle(cur);
+        if (pst.display === 'none' || pst.visibility === 'hidden') return false;
+        if (
+          (pst.overflow === 'hidden' || pst.overflowY === 'hidden') &&
+          cur.getBoundingClientRect().height < 1
+        ) {
+          return false;
+        }
+        cur = cur.parentElement;
+      }
+      return true;
+    };
+
+    // Check SVGs for zero-size breakage
+    const brokenSvgs: string[] = [];
+    const svgRoot: ParentNode = activeDialog ?? document;
+    for (const svg of Array.from(svgRoot.querySelectorAll('svg'))) {
+      if (!isVisibleElement(svg)) continue;
+      // Ignore hidden decorative SVGs inside screen-reader or zero-opacity motion shells
+      const r = svg.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) {
+        const label = svg.getAttribute('aria-label') || svg.getAttribute('class') || 'svg';
+        brokenSvgs.push(`SVG(${label}) size=${r.width}x${r.height}`);
+      }
+    }
+
+    if (expectLargeSvgSel) {
+      const targetSvg = document.querySelector(expectLargeSvgSel);
+      if (!targetSvg) {
+        brokenSvgs.push(`Expected SVG not found: ${expectLargeSvgSel}`);
+      } else {
+        const r = targetSvg.getBoundingClientRect();
+        if (r.width < 120 || r.height < 100) {
+          brokenSvgs.push(
+            `Expected large SVG (${expectLargeSvgSel}) too small: ${Math.round(r.width)}x${Math.round(r.height)}`,
+          );
+        }
+      }
+    }
+
+    // Collect interactive elements in the active stacking layer(s)
+    // Group by layer key so we only compare pairwise overlap within the SAME layer
+    const selector =
+      'button, a[href], [role="button"], [role="tab"], [role="radio"], [role="switch"]';
+    const rootNodes: Array<{ layer: string; root: ParentNode }> = activeDialog
+      ? [{ layer: 'dialog', root: activeDialog }]
+      : activeSheet
+        ? [{ layer: 'sheet', root: activeSheet }]
+        : [
+            { layer: 'main', root: document.querySelector('main') ?? document.body },
+            ...(document.querySelector('nav[aria-label="ボトムナビゲーション"]')
+              ? [
+                  {
+                    layer: 'bottom-nav',
+                    root: document.querySelector('nav[aria-label="ボトムナビゲーション"]')!,
+                  },
+                ]
+              : []),
+            ...(document.querySelector('aside[aria-label="メインナビゲーション"]')
+              ? [
+                  {
+                    layer: 'side-rail',
+                    root: document.querySelector('aside[aria-label="メインナビゲーション"]')!,
+                  },
+                ]
+              : []),
+          ];
+
+    const buttonOverlaps: string[] = [];
+    const smallTouchTargets: string[] = [];
+    const viewportClippedElements: string[] = [];
+
+    for (const { layer, root } of rootNodes) {
+      const items: Array<{ el: HTMLElement; rect: DOMRect; label: string }> = [];
+
+      for (const el of Array.from(root.querySelectorAll<HTMLElement>(selector))) {
+        if (!isVisibleElement(el)) continue;
+        // Skip elements scrolled off-screen inside a modal's own scroll container? Still check size!
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) continue;
+
+        const label =
+          (el.getAttribute('aria-label') || el.innerText || el.getAttribute('title') || el.tagName)
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 42);
+
+        items.push({ el, rect, label });
+
+        // Check viewport horizontal clipping (ignore elements inside horizontal scrollers like 16-week heatmap)
+        const inHScroll = isInsideHorizontalScroller(el);
+        if (!inHScroll) {
+          if (rect.left < -1.5 || rect.right > vw + 1.5) {
+            viewportClippedElements.push(
+              `[${layer}] "${label}" x=[${Math.round(rect.left)}..${Math.round(rect.right)}] vw=${vw}`,
+            );
+          }
+        }
+
+        // Check 44px touch target requirement on interactive elements
+        // Exclude intentionally tiny 14x14 GitHub-grass calendar cells (title contains "問解答")
+        // and inline prose cloze masks (<mark data-cloze-interactive="true">, WCAG 2.5.8 inline exception)
+        const isHeatmapCell = (el.getAttribute('title') ?? '').includes('問解答');
+        const isInlineClozeMark = el.getAttribute('data-cloze-interactive') === 'true';
+        if (!isHeatmapCell && !isInlineClozeMark) {
+          // Strict 44px threshold (allow 0.5px subpixel rounding tolerance -> 43.5px)
+          if (rect.height < 43.5 || rect.width < 43.5) {
+            smallTouchTargets.push(
+              `[${layer}] "${label}" ${Math.round(rect.width)}x${Math.round(rect.height)}px`,
+            );
+          }
+        }
+      }
+
+      // Helper: compute visible rect clipped by any ancestor overflow clipping container (e.g. modal body scroller)
+      const getVisibleClippedRect = (
+        el: HTMLElement,
+        raw: DOMRect,
+      ): { left: number; top: number; right: number; bottom: number } | null => {
+        let left = raw.left;
+        let top = raw.top;
+        let right = raw.right;
+        let bottom = raw.bottom;
+
+        let cur: HTMLElement | null = el.parentElement;
+        while (cur && cur !== document.body && cur !== document.documentElement) {
+          const st = window.getComputedStyle(cur);
+          const clipsY =
+            st.overflowY === 'auto' || st.overflowY === 'scroll' || st.overflowY === 'hidden';
+          const clipsX =
+            st.overflowX === 'auto' || st.overflowX === 'scroll' || st.overflowX === 'hidden';
+          if (clipsX || clipsY) {
+            const cr = cur.getBoundingClientRect();
+            if (clipsX) {
+              left = Math.max(left, cr.left);
+              right = Math.min(right, cr.right);
+            }
+            if (clipsY) {
+              top = Math.max(top, cr.top);
+              bottom = Math.min(bottom, cr.bottom);
+            }
+          }
+          cur = cur.parentElement;
+        }
+        if (right - left <= 1 || bottom - top <= 1) return null;
+        return { left, top, right, bottom };
+      };
+
+      // Pairwise overlap check within the same stacking layer (using true visible clipped hitboxes)
+      for (let i = 0; i < items.length; i += 1) {
+        const a = items[i]!;
+        const aFixed = Boolean(a.el.closest('header.sticky, header.fixed, footer.fixed, .fixed'));
+        const aBox = getVisibleClippedRect(a.el, a.rect);
+        if (!aBox) continue;
+
+        for (let j = i + 1; j < items.length; j += 1) {
+          const b = items[j]!;
+          if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+          const bFixed = Boolean(b.el.closest('header.sticky, header.fixed, footer.fixed, .fixed'));
+          if (aFixed !== bFixed) continue;
+
+          const bBox = getVisibleClippedRect(b.el, b.rect);
+          if (!bBox) continue;
+
+          // Only check overlap for elements currently within the visible vertical band
+          if (aBox.bottom < 0 || aBox.top > vh || bBox.bottom < 0 || bBox.top > vh) {
+            continue;
+          }
+
+          const ox = Math.min(aBox.right, bBox.right) - Math.max(aBox.left, bBox.left);
+          const oy = Math.min(aBox.bottom, bBox.bottom) - Math.max(aBox.top, bBox.top);
+          if (ox > 2.5 && oy > 2.5) {
+            buttonOverlaps.push(
+              `[${layer}] "${a.label}" overlaps "${b.label}" by ${Math.round(ox)}x${Math.round(oy)}px`,
+            );
+          }
+        }
+      }
+    }
+
+    return {
+      horizontalOverflowPx,
+      buttonOverlaps,
+      smallTouchTargets,
+      viewportClippedElements,
+      katexErrors,
+      brokenSvgs,
+    };
+  }, options.expectLargeSvgSelector ?? null);
+
+  const errSnap = collector.snapshotAndReset();
+  const metrics: ScreenAuditMetrics = {
+    viewport: `${vp.id} (${vp.width}x${vp.height})`,
+    screen: screenId,
+    horizontalOverflowPx: domAudit.horizontalOverflowPx,
+    buttonOverlaps: domAudit.buttonOverlaps,
+    bottomNavOcclusions,
+    smallTouchTargets: domAudit.smallTouchTargets,
+    viewportClippedElements: domAudit.viewportClippedElements,
+    katexErrors: domAudit.katexErrors,
+    brokenSvgs: domAudit.brokenSvgs,
+    consoleErrors: errSnap.consoleErrors,
+    pageErrors: errSnap.pageErrors,
+    unhandledRejections: [...errSnap.unhandledRejections, ...winRejections],
+  };
+
+  allAuditResults.push(metrics);
+
+  // Capture PNG screenshot if requested for this viewport
+  if (
+    options.screenshotName &&
+    vp.captureScreenshots &&
+    (!options.mobileOnlyScreenshot || vp.id === 'mobile_390')
+  ) {
+    const suffix = vp.id === 'mobile_390' ? '390' : '1280';
+    const pngPath = path.join(SCREENSHOT_DIR, `${options.screenshotName}_${suffix}.png`);
+    await page.screenshot({ path: pngPath, fullPage: false });
+  }
+}
+
+/**
+ * Seeds realistic historical FSRS due cards (Rehab band R=70..89% and <70%) & 14 days
+ * of GitHub grass heatmap activity directly into Dexie AFTER real quiz interactions,
+ * so ReviewHub & Analytics can be audited with rich, non-empty real-world data.
+ */
+async function enrichHistoryForReviewAndHeatmap(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const MS_PER_DAY = 86_400_000;
+    const now = Date.now();
+
+    const openReq = indexedDB.open('StudyShelfStudioDB');
+    const db: IDBDatabase = await new Promise((resolve, reject) => {
+      openReq.onsuccess = () => resolve(openReq.result);
+      openReq.onerror = () => reject(openReq.error);
+    });
+
+    const tx = db.transaction(['reviewCards', 'dailyStats'], 'readwrite');
+    const cardStore = tx.objectStore('reviewCards');
+    const statStore = tx.objectStore('dailyStats');
+
+    const cards: Array<Record<string, unknown>> = await new Promise((resolve, reject) => {
+      const req = cardStore.getAll();
+      req.onsuccess = () => resolve(req.result as Array<Record<string, unknown>>);
+      req.onerror = () => reject(req.error);
+    });
+
+    // Age existing cards created during the real quiz so Rehab Priority Queue shows
+    // realistic retrievability bands: ~82%, ~74%, ~61%, and ~94%
+    const ageProfiles = [
+      { daysAgo: 2.1, stability: 1.4, dueDaysAgo: 0.6, state: 2 }, // R ~ 82% (rehab bucket)
+      { daysAgo: 3.4, stability: 1.1, dueDaysAgo: 1.2, state: 2 }, // R ~ 75% (rehab bucket)
+      { daysAgo: 5.5, stability: 0.85, dueDaysAgo: 2.5, state: 3 }, // R ~ 63% (deeply overdue)
+      { daysAgo: 1.8, stability: 1.25, dueDaysAgo: 0.4, state: 2 }, // R ~ 83% (rehab bucket)
+    ];
+
+    cards.forEach((card, idx) => {
+      const prof = ageProfiles[idx];
+      if (!prof) return;
+      card.state = prof.state;
+      card.stability = prof.stability;
+      card.lastReviewedAt = now - prof.daysAgo * MS_PER_DAY;
+      card.due = now - prof.dueDaysAgo * MS_PER_DAY;
+      card.reps = Math.max(2, Number(card.reps ?? 1));
+      cardStore.put(card);
+    });
+
+    // Add realistic past-day activity for the 16-week GitHub grass heatmap & 7-day bar chart
+    const pad2 = (n: number) => String(n).padStart(2, '0');
+    const fmtDate = (d: Date) =>
+      `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+
+    const pastOffsets = [
+      { daysAgo: 1, answered: 12, correct: 10, xp: 185 },
+      { daysAgo: 2, answered: 15, correct: 13, xp: 240 },
+      { daysAgo: 3, answered: 8, correct: 6, xp: 110 },
+      { daysAgo: 4, answered: 11, correct: 9, xp: 165 },
+      { daysAgo: 5, answered: 18, correct: 16, xp: 310 },
+      { daysAgo: 6, answered: 10, correct: 8, xp: 150 },
+      { daysAgo: 9, answered: 14, correct: 12, xp: 220 },
+      { daysAgo: 12, answered: 6, correct: 5, xp: 90 },
+      { daysAgo: 15, answered: 20, correct: 18, xp: 340 },
+      { daysAgo: 21, answered: 10, correct: 9, xp: 160 },
+      { daysAgo: 28, answered: 12, correct: 10, xp: 190 },
+      { daysAgo: 35, answered: 16, correct: 14, xp: 260 },
+    ];
+
+    for (const item of pastOffsets) {
+      const dt = new Date(now - item.daysAgo * MS_PER_DAY);
+      const dateKey = fmtDate(dt);
+      statStore.put({
+        date: dateKey,
+        questionsAnswered: item.answered,
+        correctCount: item.correct,
+        lecturesCompleted: item.daysAgo % 3 === 0 ? 1 : 0,
+        xpEarned: item.xp,
+        studyTimeMs: item.answered * 28_000,
+        freezeUsed: false,
+      });
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  });
+}
+
+// ============================================================================
+// Main Visual QA Test Suite (All 3 Viewports x 12+ Screens + Dark Mode)
+// ============================================================================
+
+test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', () => {
+  test.setTimeout(180_000);
+
+  for (const vp of VIEWPORTS) {
+    test(`Full 12-screen + dark-mode audit on ${vp.id} (${vp.width}x${vp.height})`, async ({
+      browser,
+    }) => {
+      const context = await browser.newContext({
+        viewport: { width: vp.width, height: vp.height },
+        deviceScaleFactor: vp.id === 'desktop_1280' ? 1 : 2,
+        colorScheme: 'light',
+      });
+      const page = await context.newPage();
+      const collector = await attachErrorCollector(page);
+
+      const navClick = async (tabLabel: 'ホーム' | '本棚' | '復習' | '分析') => {
+        if (vp.width < 768) {
+          await page
+            .locator('nav[aria-label="ボトムナビゲーション"] button')
+            .filter({ hasText: tabLabel })
+            .first()
+            .click();
+        } else {
+          const desktopLabel = tabLabel === '分析' ? '分析・ツール' : tabLabel;
+          await page
+            .locator('aside[aria-label="メインナビゲーション"] button')
+            .filter({ hasText: desktopLabel })
+            .first()
+            .click();
+        }
+        await waitForUiSettled(page);
+      };
+
+      // ------------------------------------------------------------------
+      // 01. Home Screen (Light)
+      // ------------------------------------------------------------------
+      await page.goto('/', { waitUntil: 'networkidle' });
+      await expect(page.getByText('今日のミッション')).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByText('反応速度式と活性化エネルギー')).toBeVisible({ timeout: 15_000 });
+
+      await auditScreen(page, vp, '01_home_light', collector, {
+        screenshotName: '01_home',
+      });
+
+      // ------------------------------------------------------------------
+      // 02. Library Screen
+      // ------------------------------------------------------------------
+      await navClick('本棚');
+      await expect(page.getByRole('heading', { name: '本棚' })).toBeVisible();
+      await expect(page.getByText('化学反応速度論と平衡の基礎')).toBeVisible();
+
+      await auditScreen(page, vp, '02_library', collector, {
+        screenshotName: '02_library',
+        mobileOnlyScreenshot: true,
+      });
+
+      // ------------------------------------------------------------------
+      // 03. Book Detail Screen (Roadmap + 8-stage Checklist + IRT-CAT)
+      // ------------------------------------------------------------------
+      await page.locator('main').getByRole('button', { name: '開く', exact: true }).first().click();
+      await expect(page.getByText('昇格チェックリスト')).toBeVisible();
+      await expect(page.getByText('実力判定テスト（IRT-CAT）')).toBeVisible();
+
+      await auditScreen(page, vp, '03_book_detail_top', collector, {
+        screenshotName: '03_book_detail',
+      });
+
+      await auditScreen(page, vp, '03b_book_detail_roadmap', collector, {
+        screenshotName: '03b_book_detail_roadmap',
+        mobileOnlyScreenshot: true,
+        scrollToTopBeforeShot: false,
+        scrollSelectorBeforeShot: 'text=学習ロードマップ',
+      });
+
+      // ------------------------------------------------------------------
+      // 04. Active Lecture Screen (Cloze Mask + Micro-Check + TTS Bar)
+      // ------------------------------------------------------------------
+      await page.getByRole('button', { name: /講義 \(3\)/ }).first().click();
+      await expect(page.getByText('反応速度式と反応次数の決定')).toBeVisible();
+
+      // Enable Cloze Mask ("暗記シート")
+      await page.getByRole('button', { name: /暗記シート/ }).click();
+      await waitForUiSettled(page);
+
+      // Answer the 1-tap micro-check on Card 1
+      await page.getByRole('button', { name: /変化しない（一定のままである）/ }).click();
+      await waitForUiSettled(page);
+
+      await auditScreen(page, vp, '04_lecture_cloze_tts', collector, {
+        screenshotName: '04_lecture',
+        mobileOnlyScreenshot: true,
+        scrollToTopBeforeShot: true,
+      });
+
+      // Move to Card 2 (which has xy_plot + KaTeX + cloze + micro-check)
+      await page.getByRole('button', { name: '次のカードへ' }).click();
+      await expect(page.getByText('アレニウスの式と触媒のエネルギー経路')).toBeVisible();
+      await auditScreen(page, vp, '04b_lecture_xy_plot', collector, {
+        screenshotName: '04b_lecture_chart',
+        mobileOnlyScreenshot: true,
+        scrollToTopBeforeShot: false,
+        scrollSelectorBeforeShot: 'svg[role="img"]',
+        expectLargeSvgSelector: 'svg[role="img"]',
+      });
+
+      // Move to Card 3 -> finish lecture & launch Unit 1.1 quiz
+      await page.getByRole('button', { name: '次のカードへ' }).click();
+      await expect(page.getByRole('button', { name: 'この単元の演習を始める' })).toBeVisible();
+      await page.getByRole('button', { name: 'この単元の演習を始める' }).click();
+
+      // ------------------------------------------------------------------
+      // 05. Quiz Screen (KaTeX + xy_plot)
+      // ------------------------------------------------------------------
+      await expect(page.getByText('1 / 7')).toBeVisible({ timeout: 10_000 });
+      await expect(page.locator('svg[role="img"]').first()).toBeVisible();
+
+      await auditScreen(page, vp, '05_quiz_xy_plot', collector, {
+        screenshotName: '05_quiz_xy_plot',
+        mobileOnlyScreenshot: true,
+        expectLargeSvgSelector: 'svg[role="img"]',
+      });
+
+      // ------------------------------------------------------------------
+      // 06. Quiz Immediately After Answer (Seamless Bottom Sheet + Hard/Good/Easy)
+      // ------------------------------------------------------------------
+      // Select Choice A (correct answer)
+      await page
+        .locator('[role="radiogroup"] button')
+        .filter({ hasText: '活性化エネルギーが低下し' })
+        .first()
+        .click();
+      await expect(page.locator('section[aria-label="解説ボトムシート"]')).toBeVisible();
+      await expect(page.getByRole('button', { name: /できた/ })).toBeVisible();
+      await expect(page.getByRole('button', { name: /迷った/ })).toBeVisible();
+      await expect(page.getByRole('button', { name: /楽勝/ })).toBeVisible();
+
+      await auditScreen(page, vp, '06_quiz_explanation_sheet', collector, {
+        screenshotName: '06_quiz_explanation_sheet',
+        isOverlayActive: true,
+      });
+
+      // Advance Q1 -> Q2 (multi_select + table)
+      await page.getByRole('button', { name: /できた/ }).click();
+      await expect(page.getByText('2 / 7')).toBeVisible();
+      await page.locator('button').filter({ hasText: '半減期' }).first().click();
+      await page.locator('button').filter({ hasText: '時間' }).first().click();
+      await page.getByRole('button', { name: '解答を確定する' }).click();
+      await page.getByRole('button', { name: /できた/ }).click();
+
+      // Advance Q3 (true_false) -> answer WRONG intentionally so Again sheet & miss review work!
+      await expect(page.getByText('3 / 7')).toBeVisible();
+      await page.locator('main button').filter({ hasText: '○' }).first().click();
+      await expect(page.getByRole('button', { name: /次へ・再復習/ })).toBeVisible();
+      await page.getByRole('button', { name: /次へ・再復習/ }).click();
+
+      // Q4 (cloze_choice + bar chart + KaTeX) -> Audit & capture bar chart!
+      await expect(page.getByText('4 / 7')).toBeVisible();
+      await expect(page.locator('svg[role="img"]').first()).toBeVisible();
+
+      await auditScreen(page, vp, '05b_quiz_bar_chart', collector, {
+        screenshotName: '05b_quiz_bar',
+        mobileOnlyScreenshot: true,
+        expectLargeSvgSelector: 'svg[role="img"]',
+      });
+
+      // Complete Q4 (select first option in option picker for blank 1, then 触媒Y for blank 2)
+      await page
+        .locator('div.rounded-2xl.bg-elevated .grid button')
+        .first()
+        .click();
+      await page.locator('main button').filter({ hasText: '触媒Y' }).first().click();
+      await page.getByRole('button', { name: '解答を確定する' }).click();
+      await page.getByRole('button', { name: /迷った/ }).click();
+
+      // Complete Q5 (ordering): tap 3 remaining pool items in order
+      await expect(page.getByText('5 / 7')).toBeVisible();
+      for (let k = 0; k < 3; k += 1) {
+        await page.locator('button').filter({ hasText: '＋追加' }).first().click();
+      }
+      await page.getByRole('button', { name: '解答を確定する' }).click();
+      // Could be Good or Again depending on deterministic shuffle
+      const q5NextBtn = page.locator('section[aria-label="解説ボトムシート"] button').filter({
+        hasText: /できた|次へ・再復習/,
+      });
+      await q5NextBtn.first().click();
+
+      // Complete Q6 (matching): pair each left button with a right button
+      await expect(page.getByText('6 / 7')).toBeVisible();
+      const leftPairs = [
+        { left: '0次反応', right: '縦軸' },
+        { left: '1次反応', right: 'ln' },
+        { left: '2次反応', right: '1/' },
+      ];
+      for (const pair of leftPairs) {
+        await page.locator('button').filter({ hasText: pair.left }).first().click();
+        // Pick first unpaired right card (has dashed placeholder box)
+        const rightCards = page.locator('main button').filter({ hasText: '縦軸' });
+        const count = await rightCards.count();
+        for (let rIdx = 0; rIdx < count; rIdx += 1) {
+          const btn = rightCards.nth(rIdx);
+          const hasEmptyBox = (await btn.locator('span.border-dashed').count()) > 0;
+          if (hasEmptyBox) {
+            await btn.click();
+            break;
+          }
+        }
+      }
+      await page.getByRole('button', { name: '解答を確定する' }).click();
+      const q6NextBtn = page.locator('section[aria-label="解説ボトムシート"] button').filter({
+        hasText: /できた|次へ・再復習/,
+      });
+      await q6NextBtn.first().click();
+
+      // Complete Q7 (short_recall)
+      await expect(page.getByText('7 / 7')).toBeVisible();
+      await page.getByRole('button', { name: '模範解答を表示' }).click();
+      await page.getByRole('button', { name: /合っていた/ }).click();
+      await page.getByRole('button', { name: /楽勝/ }).click();
+
+      // ------------------------------------------------------------------
+      // 07. Celebration Result Screen
+      // ------------------------------------------------------------------
+      await expect(page.getByText('今回の演習ふりかえり')).toBeVisible({ timeout: 10_000 });
+      await auditScreen(page, vp, '07_result', collector, {
+        screenshotName: '07_result',
+        mobileOnlyScreenshot: true,
+      });
+
+      // Return Home
+      await page.getByRole('button', { name: 'ホームへ' }).click();
+      await expect(page.getByText('今日のミッション')).toBeVisible();
+
+      // Enrich FSRS timestamps + past-day heatmap stats for rich ReviewHub & Analytics states
+      await enrichHistoryForReviewAndHeatmap(page);
+      await page.reload({ waitUntil: 'networkidle' });
+      await expect(page.getByText('今日のミッション')).toBeVisible({ timeout: 15_000 });
+
+      // Re-capture enriched Home Screen (now with active daily ring, streak & 7-day bars!)
+      await auditScreen(page, vp, '01b_home_active', collector, {
+        screenshotName: '01_home',
+      });
+
+      // ------------------------------------------------------------------
+      // 08. FSRS Smart Review Hub (Rehab Priority + Retrievability % Cards)
+      // ------------------------------------------------------------------
+      await navClick('復習');
+      await expect(page.getByRole('heading', { name: '復習ハブ' })).toBeVisible();
+      await expect(page.getByText('リハビリ優先')).toBeVisible();
+      await expect(page.getByText(/記憶率 \d+%/).first()).toBeVisible();
+
+      await auditScreen(page, vp, '08_review_hub', collector, {
+        screenshotName: '08_review_hub',
+        mobileOnlyScreenshot: true,
+      });
+
+      await auditScreen(page, vp, '08b_review_hub_cards', collector, {
+        screenshotName: '08b_review_hub_cards',
+        mobileOnlyScreenshot: true,
+        scrollToTopBeforeShot: false,
+        scrollSelectorBeforeShot: 'article.card-editorial',
+      });
+
+      // Test switching to Lowest Retention & back to Rehab Priority
+      await page.getByRole('button', { name: /記憶率最低順/ }).click();
+      await waitForUiSettled(page);
+      await page.getByRole('button', { name: /リハビリ優先/ }).click();
+      await waitForUiSettled(page);
+
+      // ------------------------------------------------------------------
+      // 11b. Inline Question Editor Modal (opened from ReviewHub card)
+      // ------------------------------------------------------------------
+      await page.getByRole('button', { name: '問題編集' }).first().click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(page.getByText('問題インライン編集')).toBeVisible();
+
+      await auditScreen(page, vp, '11b_question_editor_edit', collector, {
+        screenshotName: '11b_question_editor',
+        mobileOnlyScreenshot: true,
+        isOverlayActive: true,
+      });
+
+      // Switch to Live Preview tab inside QuestionEditorModal
+      await page.getByRole('button', { name: 'ライブプレビュー' }).click();
+      await waitForUiSettled(page);
+      await auditScreen(page, vp, '11b_question_editor_preview', collector, {
+        isOverlayActive: true,
+      });
+
+      await page.getByRole('button', { name: '編集モーダルを閉じる' }).click();
+      await expect(page.getByRole('dialog')).toBeHidden();
+
+      // ------------------------------------------------------------------
+      // 09. Analytics Screen (GitHub Grass Heatmap + Concept Tag Weakness)
+      // ------------------------------------------------------------------
+      await navClick('分析');
+      await expect(page.getByRole('heading', { name: '分析・ツール' })).toBeVisible();
+      await expect(page.getByText('学習カレンダー（直近16週間）')).toBeVisible();
+      await expect(page.getByText('概念タグ別 弱点チャート')).toBeVisible();
+
+      await auditScreen(page, vp, '09_analytics_top', collector, {
+        screenshotName: '09_analytics',
+      });
+
+      await auditScreen(page, vp, '09b_analytics_weakness', collector, {
+        screenshotName: '09b_analytics_weakness',
+        mobileOnlyScreenshot: true,
+        scrollToTopBeforeShot: false,
+        scrollSelectorBeforeShot: 'text=概念タグ別 弱点チャート',
+      });
+
+      // ------------------------------------------------------------------
+      // 10. Material Workflow Screen (3-Entry Import, Split Merge, Skill Builder)
+      // ------------------------------------------------------------------
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.getByRole('button', { name: /教材ワークフロー/ }).click();
+      await expect(page.getByRole('heading', { name: '教材ワークフロー' })).toBeVisible();
+
+      await auditScreen(page, vp, '10a_workflow_import', collector, {
+        screenshotName: '10_workflow',
+        mobileOnlyScreenshot: true,
+      });
+
+      await page.getByRole('tab', { name: '分割JSON結合' }).click();
+      await auditScreen(page, vp, '10b_workflow_merge', collector);
+
+      await page.getByRole('tab', { name: 'v3スキル生成' }).click();
+      await auditScreen(page, vp, '10c_workflow_skill', collector, {
+        screenshotName: '10b_workflow_skill',
+        mobileOnlyScreenshot: true,
+      });
+
+      // ------------------------------------------------------------------
+      // 11a. Import Quality Gate Modal (Bad Question JSON -> Score, Auto-Fix, Patch UI)
+      // ------------------------------------------------------------------
+      await page.getByRole('tab', { name: 'JSON取込' }).click();
+      await page.locator('#workflow-paste-area').fill(SAMPLE_BAD_UNIT_JSON);
+      await page.getByRole('button', { name: '解析して品質検品へ進む' }).click();
+
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(page.getByText('悪問リンター品質スコア')).toBeVisible();
+      await expect(page.getByRole('button', { name: /ワンタップ自動修復/ })).toBeVisible();
+
+      await auditScreen(page, vp, '11a_import_modal_bad_unit', collector, {
+        screenshotName: '11a_import_modal',
+        mobileOnlyScreenshot: true,
+        isOverlayActive: true,
+      });
+
+      // Verify 1-Tap Auto-Fix & Patch UI are interactive
+      await page.getByRole('button', { name: /ワンタップ自動修復/ }).click();
+      await waitForUiSettled(page);
+      // Scroll inside modal to show Pinpoint Repair Prompt & Patch JSON Auto-Replace UI
+      await page.evaluate(() => {
+        const dialog = document.querySelector('[role="dialog"]');
+        const scroller = dialog?.querySelector('.overflow-y-auto');
+        if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      });
+      await waitForUiSettled(page);
+      await auditScreen(page, vp, '11a2_import_modal_patch_ui', collector, {
+        screenshotName: '11a2_import_modal_patch',
+        mobileOnlyScreenshot: true,
+        isOverlayActive: true,
+      });
+      await page.getByRole('button', { name: 'モーダルを閉じる' }).click();
+      await expect(page.getByRole('dialog')).toBeHidden();
+
+      // ------------------------------------------------------------------
+      // 12. Settings Screen (GitHub Split Sync + Offline SVG QR Expanded)
+      // ------------------------------------------------------------------
+      await navClick('分析');
+      await page.getByRole('button', { name: /同期・バックアップ・設定/ }).click();
+      await expect(page.getByRole('heading', { name: '同期・バックアップ・設定' })).toBeVisible();
+
+      // Select GitHub Private Repo Split Sync & generate encrypted transfer QR
+      await page.getByRole('button', { name: /Private Repo 分割同期/ }).click();
+      await page.locator('#sync-pat-input').fill('github_pat_visual_qa_demo_token_0123456789');
+      await page.getByPlaceholder('your-github-id').fill('demo-studyshelf');
+      await page.getByPlaceholder('studyshelf-sync-data').fill('studyshelf-sync-private');
+
+      await page.getByLabel('暗号化パスフレーズ').fill('demo-pass-2026');
+      await page.getByRole('button', { name: 'SSYNC1コード＆QRを生成' }).click();
+
+      await expect(page.getByLabel('生成されたSSYNC1引き継ぎコード')).toBeVisible({
+        timeout: 10_000,
+      });
+
+      await auditScreen(page, vp, '12_settings_qr_light', collector, {
+        screenshotName: '12_settings_qr',
+        scrollToTopBeforeShot: false,
+        scrollSelectorBeforeShot: 'text=PC → スマホ 同期設定引き継ぎ',
+        expectLargeSvgSelector: 'svg[aria-label*="QR"]',
+      });
+
+      // ------------------------------------------------------------------
+      // DARK MODE AUDIT & SCREENSHOTS (4 Key Screens)
+      // ------------------------------------------------------------------
+      await page.getByRole('button', { name: 'ダーク' }).click();
+      await expect
+        .poll(async () => page.evaluate(() => document.documentElement.classList.contains('dark')))
+        .toBe(true);
+      await waitForUiSettled(page);
+
+      // Dark 1: Settings + Offline QR Code
+      await auditScreen(page, vp, '13_dark_settings_qr', collector, {
+        screenshotName: '13_dark_settings_qr',
+        mobileOnlyScreenshot: true,
+        scrollToTopBeforeShot: false,
+        scrollSelectorBeforeShot: 'text=PC → スマホ 同期設定引き継ぎ',
+        expectLargeSvgSelector: 'svg[aria-label*="QR"]',
+      });
+
+      // Dark 2: Home Screen
+      await navClick('ホーム');
+      await expect(page.getByText('今日のミッション')).toBeVisible();
+      await auditScreen(page, vp, '14_dark_home', collector, {
+        screenshotName: '14_dark_home',
+      });
+
+      // Dark 3: Book Detail Screen
+      await navClick('本棚');
+      await page.locator('main').getByRole('button', { name: '開く', exact: true }).first().click();
+      await expect(page.getByText('昇格チェックリスト')).toBeVisible();
+      await auditScreen(page, vp, '15_dark_book_detail', collector, {
+        screenshotName: '15_dark_book_detail',
+        mobileOnlyScreenshot: true,
+      });
+
+      // Dark 4: Quiz + Seamless Explanation Bottom Sheet
+      await page.getByRole('button', { name: /演習 \(7問\)/ }).first().click();
+      await expect(page.getByText('1 / 7')).toBeVisible();
+      await page
+        .locator('[role="radiogroup"] button')
+        .filter({ hasText: '活性化エネルギーが低下し' })
+        .first()
+        .click();
+      await expect(page.locator('section[aria-label="解説ボトムシート"]')).toBeVisible();
+
+      await auditScreen(page, vp, '16_dark_quiz_sheet', collector, {
+        screenshotName: '16_dark_quiz_sheet',
+        mobileOnlyScreenshot: true,
+        isOverlayActive: true,
+      });
+
+      // Clean up temporary PAT from localStorage inside test context
+      await page.evaluate(() => localStorage.clear());
+      await context.close();
+
+      // Persist this viewport's audit results so multi-worker restarts never lose data
+      const vpResults = allAuditResults.filter((r) => r.viewport.startsWith(vp.id));
+      fs.writeFileSync(
+        path.join(SCREENSHOT_DIR, `audit-${vp.id}.json`),
+        JSON.stringify(vpResults, null, 2),
+        'utf8',
+      );
+    });
+  }
+
+  test.afterAll(() => {
+    // Merge all per-viewport audit files (handles worker restarts cleanly)
+    const mergedResults: ScreenAuditMetrics[] = [];
+    for (const vp of VIEWPORTS) {
+      const f = path.join(SCREENSHOT_DIR, `audit-${vp.id}.json`);
+      if (fs.existsSync(f)) {
+        const parsed = JSON.parse(fs.readFileSync(f, 'utf8')) as ScreenAuditMetrics[];
+        mergedResults.push(...parsed);
+      } else {
+        mergedResults.push(...allAuditResults.filter((r) => r.viewport.startsWith(vp.id)));
+      }
+    }
+
+    // Write machine-readable audit report
+    const reportPath = path.join(SCREENSHOT_DIR, 'audit-report.json');
+    const summary = {
+      generatedAt: new Date().toISOString(),
+      totalChecks: mergedResults.length,
+      totals: {
+        horizontalOverflowCount: mergedResults.filter((r) => r.horizontalOverflowPx > 0).length,
+        buttonOverlapCount: mergedResults.reduce((s, r) => s + r.buttonOverlaps.length, 0),
+        bottomNavOcclusionCount: mergedResults.reduce(
+          (s, r) => s + r.bottomNavOcclusions.length,
+          0,
+        ),
+        smallTouchTargetCount: mergedResults.reduce(
+          (s, r) => s + r.smallTouchTargets.length,
+          0,
+        ),
+        viewportClippedCount: mergedResults.reduce(
+          (s, r) => s + r.viewportClippedElements.length,
+          0,
+        ),
+        katexErrorCount: mergedResults.reduce((s, r) => s + r.katexErrors, 0),
+        brokenSvgCount: mergedResults.reduce((s, r) => s + r.brokenSvgs.length, 0),
+        consoleErrorCount: mergedResults.reduce((s, r) => s + r.consoleErrors.length, 0),
+        pageErrorCount: mergedResults.reduce((s, r) => s + r.pageErrors.length, 0),
+        unhandledRejectionCount: mergedResults.reduce(
+          (s, r) => s + r.unhandledRejections.length,
+          0,
+        ),
+      },
+      results: mergedResults,
+    };
+
+    fs.writeFileSync(reportPath, JSON.stringify(summary, null, 2), 'utf8');
+
+    // Assert ZERO violations across every mechanical Layer 3 criterion
+    const failures: string[] = [];
+    for (const r of mergedResults) {
+      const tag = `[${r.viewport} :: ${r.screen}]`;
+      if (r.horizontalOverflowPx > 0) {
+        failures.push(`${tag} Horizontal overflow: +${r.horizontalOverflowPx}px`);
+      }
+      for (const item of r.buttonOverlaps) {
+        failures.push(`${tag} Overlap: ${item}`);
+      }
+      for (const item of r.bottomNavOcclusions) {
+        failures.push(`${tag} BottomNav occlusion: ${item}`);
+      }
+      for (const item of r.smallTouchTargets) {
+        failures.push(`${tag} Touch target <44px: ${item}`);
+      }
+      for (const item of r.viewportClippedElements) {
+        failures.push(`${tag} Viewport clipped: ${item}`);
+      }
+      if (r.katexErrors > 0) {
+        failures.push(`${tag} KaTeX errors: ${r.katexErrors}`);
+      }
+      for (const item of r.brokenSvgs) {
+        failures.push(`${tag} Broken SVG: ${item}`);
+      }
+      for (const item of r.consoleErrors) {
+        failures.push(`${tag} console.error: ${item}`);
+      }
+      for (const item of r.pageErrors) {
+        failures.push(`${tag} pageerror: ${item}`);
+      }
+      for (const item of r.unhandledRejections) {
+        failures.push(`${tag} unhandledrejection: ${item}`);
+      }
+    }
+
+    if (failures.length > 0) {
+      const preview = failures.slice(0, 40).join('\n  - ');
+      throw new Error(
+        `Layer 3 Mechanical Visual QA failed with ${failures.length} violation(s) (full details in qa_screenshots/audit-report.json):\n  - ${preview}`,
+      );
+    }
+  });
+});

@@ -332,6 +332,22 @@ function XYPlotView({ stimulus }: { stimulus: XYPlotStimulus }) {
           const dash = getStrokeDasharray(ref.style ?? 'dashed');
           if (ref.axis === 'y') {
             const y = mapY(ref.value);
+            const cleanLabel = ref.label ? stripSimpleMathDelimiters(ref.label) : '';
+            const pillW = Math.min(165, cleanLabel.length * 8.5 + 16);
+            // If a labeled point sits near the right edge on this y level, place refLine label on the left edge instead
+            const rightEdgeCrowded = allPoints.some(
+              (pt) =>
+                Boolean(pt.label) &&
+                mapX(pt.x) > pad.left + plotW - pillW - 18 &&
+                Math.abs(mapY(pt.y) - y) < 26,
+            );
+            const pillX = rightEdgeCrowded ? pad.left + 6 : pad.left + plotW - pillW - 4;
+            const textX = rightEdgeCrowded ? pad.left + 12 : pad.left + plotW - 10;
+            const textAnchor = rightEdgeCrowded ? 'start' : 'end';
+            const labelAbove = y > pad.top + 22;
+            const rectY = labelAbove ? y - 19 : y + 4;
+            const textY = labelAbove ? y - 7 : y + 16;
+
             return (
               <g key={`ref-y-${idx}`}>
                 <line
@@ -343,26 +359,26 @@ function XYPlotView({ stimulus }: { stimulus: XYPlotStimulus }) {
                   strokeWidth={1.4}
                   strokeDasharray={dash}
                 />
-                {ref.label && (
+                {cleanLabel && (
                   <g>
                     <rect
-                      x={pad.left + plotW - Math.min(165, ref.label.length * 9 + 14)}
-                      y={y - 18}
-                      width={Math.min(165, ref.label.length * 9 + 14)}
+                      x={pillX}
+                      y={rectY}
+                      width={pillW}
                       height={16}
                       rx={4}
                       fill="var(--color-surface)"
-                      fillOpacity={0.9}
+                      fillOpacity={0.92}
                     />
                     <text
-                      x={pad.left + plotW - 6}
-                      y={y - 6}
-                      textAnchor="end"
+                      x={textX}
+                      y={textY}
+                      textAnchor={textAnchor}
                       fontSize={10}
                       fontWeight={600}
                       fill={stroke}
                     >
-                      {stripSimpleMathDelimiters(ref.label)}
+                      {cleanLabel}
                     </text>
                   </g>
                 )}
@@ -421,30 +437,60 @@ function XYPlotView({ stimulus }: { stimulus: XYPlotStimulus }) {
                   strokeDasharray={getStrokeDasharray(s.style)}
                 />
               )}
-              {coords.map((pt, pIdx) => (
-                <g key={`pt-${sIdx}-${pIdx}`}>
-                  <circle
-                    cx={pt.x}
-                    cy={pt.y}
-                    r={isScatter ? 4.5 : 3.6}
-                    fill={color}
-                    stroke="var(--color-surface)"
-                    strokeWidth={1.6}
-                  />
-                  {pt.label && (
-                    <text
-                      x={pt.x}
-                      y={pt.y - 9}
-                      textAnchor="middle"
-                      fontSize={10.5}
-                      fontWeight={600}
-                      fill="var(--color-ink)"
-                    >
-                      {stripSimpleMathDelimiters(pt.label)}
-                    </text>
-                  )}
-                </g>
-              ))}
+              {coords.map((pt, pIdx) => {
+                const cleanPtLabel = pt.label ? stripSimpleMathDelimiters(pt.label) : '';
+                // If an annotation sits just above this point, place point label neatly below the point
+                const hasAnnotationAbove = Boolean(
+                  cleanPtLabel &&
+                    stimulus.annotations?.some((ann) => {
+                      const ax = mapX(ann.x);
+                      const ay = mapY(ann.y);
+                      return Math.abs(ax - pt.x) < 75 && ay <= pt.y && pt.y - ay < 36;
+                    }),
+                );
+                const labelY = hasAnnotationAbove ? pt.y + 16 : pt.y - 10;
+                const clampedX = Math.max(
+                  pad.left + 26,
+                  Math.min(pad.left + plotW - 26, pt.x),
+                );
+                const estPtW = Math.min(130, Math.max(36, cleanPtLabel.length * 10 + 10));
+
+                return (
+                  <g key={`pt-${sIdx}-${pIdx}`}>
+                    <circle
+                      cx={pt.x}
+                      cy={pt.y}
+                      r={isScatter ? 4.5 : 3.6}
+                      fill={color}
+                      stroke="var(--color-surface)"
+                      strokeWidth={1.6}
+                    />
+                    {cleanPtLabel && (
+                      <g>
+                        <rect
+                          x={clampedX - estPtW / 2}
+                          y={labelY - 11}
+                          width={estPtW}
+                          height={15}
+                          rx={4}
+                          fill="var(--color-surface)"
+                          fillOpacity={0.85}
+                        />
+                        <text
+                          x={clampedX}
+                          y={labelY}
+                          textAnchor="middle"
+                          fontSize={10.5}
+                          fontWeight={600}
+                          fill="var(--color-ink)"
+                        >
+                          {cleanPtLabel}
+                        </text>
+                      </g>
+                    )}
+                  </g>
+                );
+              })}
             </g>
           );
         })}

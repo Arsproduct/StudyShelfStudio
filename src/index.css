@@ -181,14 +181,19 @@ body {
 }
 
 .math-content mark[data-cloze-interactive="true"] {
+  position: relative;
   cursor: pointer;
   user-select: none;
   display: inline-flex;
   align-items: center;
-  min-height: 1.65em;
-  padding: 0.06em 0.45em;
+  justify-content: center;
+  vertical-align: baseline;
+  min-height: 1.55em;
+  min-width: 4.6em;
+  padding: 0.06em 0.55em;
   border-radius: 0.4rem;
-  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease, transform 120ms ease;
+  overflow: hidden;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
 }
 
 .math-content mark[data-cloze-masked="true"] {
@@ -203,15 +208,18 @@ body {
 }
 
 .math-content mark[data-cloze-masked="true"]::after {
-  content: "タップで表示";
+  content: "タップ表示";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   color: #FFFFFF;
   font-size: 0.72em;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.02em;
-  margin-left: -100%;
-  width: 100%;
-  text-align: center;
   white-space: nowrap;
+  pointer-events: none;
 }
 
 .math-content mark[data-cloze-revealed="true"] {

@@ -701,9 +701,9 @@ export function SettingsScreen() {
                   <button
                     type="button"
                     onClick={handleClearToken}
-                    className="min-h-[34px] px-2.5 rounded-lg border border-danger/35 bg-danger-soft text-danger text-[11px] font-bold inline-flex items-center gap-1"
+                    className="min-h-[44px] px-3 rounded-xl border border-danger/35 bg-danger-soft text-danger text-xs font-bold inline-flex items-center gap-1.5"
                   >
-                    <Trash2 className="h-3 w-3" aria-hidden="true" />
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>トークン削除</span>
                   </button>
                 )}
@@ -1064,7 +1064,7 @@ export function SettingsScreen() {
                     next.persisted ? 'success' : 'info',
                   );
                 }}
-                className="min-h-[36px] px-3 rounded-lg border border-border bg-surface text-xs font-bold text-brand hover:border-brand/50"
+                className="min-h-[44px] px-3.5 rounded-xl border border-border bg-surface text-xs font-bold text-brand hover:border-brand/50"
               >
                 永続化を要求
               </button>
@@ -1151,7 +1151,7 @@ export function SettingsScreen() {
             <button
               type="button"
               onClick={() => void handleManualSnapshot()}
-              className="min-h-[38px] px-3 rounded-lg border border-border bg-elevated hover:border-brand/50 text-xs font-bold text-ink"
+              className="min-h-[44px] px-3.5 rounded-xl border border-border bg-elevated hover:border-brand/50 text-xs font-bold text-ink"
             >
               今すぐ保存
             </button>
@@ -1190,7 +1190,7 @@ export function SettingsScreen() {
                           playTapSound();
                           setConfirmRestoreSnapId(snap.id);
                         }}
-                        className="min-h-[40px] px-3 rounded-xl border border-border bg-surface hover:border-brand/50 text-xs font-bold text-brand shrink-0"
+                        className="min-h-[44px] px-3.5 rounded-xl border border-border bg-surface hover:border-brand/50 text-xs font-bold text-brand shrink-0"
                       >
                         この時点へ復元
                       </button>
@@ -1199,14 +1199,14 @@ export function SettingsScreen() {
                         <button
                           type="button"
                           onClick={() => void handleRestoreSnapshot(snap.id)}
-                          className="min-h-[40px] px-3 rounded-xl bg-danger text-white text-xs font-bold"
+                          className="min-h-[44px] px-3.5 rounded-xl bg-danger text-white text-xs font-bold"
                         >
                           復元を実行
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmRestoreSnapId(null)}
-                          className="min-h-[40px] px-2.5 rounded-xl border border-border bg-surface text-xs font-semibold text-ink-muted"
+                          className="min-h-[44px] px-3 rounded-xl border border-border bg-surface text-xs font-semibold text-ink-muted"
                         >
                           中止
                         </button>
@@ -1285,7 +1285,7 @@ export function SettingsScreen() {
                   void updateAppSettings({ soundEnabled: next });
                   if (next) playTapSound();
                 }}
-                className={`min-h-[36px] px-3 rounded-lg text-xs font-bold ${
+                className={`min-h-[44px] min-w-[52px] px-3 rounded-xl text-xs font-bold ${
                   settings.soundEnabled
                     ? 'bg-brand text-white'
                     : 'bg-surface border border-border text-ink-muted'
@@ -1334,7 +1334,7 @@ export function SettingsScreen() {
                 void updateAppSettings({ hapticsEnabled: next });
                 if (next) hapticTap();
               }}
-              className={`min-h-[38px] px-3.5 rounded-lg text-xs font-bold shrink-0 ${
+              className={`min-h-[44px] min-w-[52px] px-3.5 rounded-xl text-xs font-bold shrink-0 ${
                 settings.hapticsEnabled
                   ? 'bg-brand text-white'
                   : 'bg-surface border border-border text-ink-muted'
@@ -1501,9 +1501,9 @@ export function SettingsScreen() {
                           type="button"
                           onClick={() => setEditBookColor(hex)}
                           aria-label={`色 ${hex}`}
-                          className={`h-8 w-8 rounded-lg border-2 ${
+                          className={`h-11 w-11 rounded-xl border-2 ${
                             editBookColor.toLowerCase() === hex.toLowerCase()
-                              ? 'border-ink scale-110'
+                              ? 'border-ink ring-2 ring-brand/40'
                               : 'border-transparent'
                           }`}
                           style={{ backgroundColor: hex }}
@@ -1514,21 +1514,21 @@ export function SettingsScreen() {
                         value={editBookColor}
                         onChange={(e) => setEditBookColor(e.target.value)}
                         aria-label="カスタム色"
-                        className="h-8 w-10 rounded-lg border border-border bg-surface cursor-pointer"
+                        className="h-11 w-12 rounded-xl border border-border bg-surface cursor-pointer"
                       />
                     </div>
                     <div className="flex items-center justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => setEditingBookId(null)}
-                        className="min-h-[40px] px-3 rounded-xl border border-border bg-surface text-xs font-semibold text-ink-muted"
+                        className="min-h-[44px] px-3.5 rounded-xl border border-border bg-surface text-xs font-semibold text-ink-muted"
                       >
                         キャンセル
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleSaveBookEdit()}
-                        className="min-h-[40px] px-4 rounded-xl bg-brand text-white text-xs font-bold inline-flex items-center gap-1"
+                        className="min-h-[44px] px-4 rounded-xl bg-brand text-white text-xs font-bold inline-flex items-center gap-1"
                       >
                         <Check className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>保存</span>
@@ -1565,7 +1565,7 @@ export function SettingsScreen() {
                       <button
                         type="button"
                         onClick={() => startEditBook(book)}
-                        className="min-h-[40px] px-3 rounded-xl border border-border bg-surface hover:border-brand/50 text-xs font-semibold text-ink inline-flex items-center gap-1"
+                        className="min-h-[44px] px-3.5 rounded-xl border border-border bg-surface hover:border-brand/50 text-xs font-semibold text-ink inline-flex items-center gap-1"
                       >
                         <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>編集</span>
@@ -1576,7 +1576,7 @@ export function SettingsScreen() {
                           playTapSound();
                           setConfirmDeleteBookId(book.bookId);
                         }}
-                        className="min-h-[40px] px-3 rounded-xl border border-border bg-surface hover:border-danger/50 hover:text-danger text-xs font-semibold text-ink-muted inline-flex items-center gap-1"
+                        className="min-h-[44px] px-3.5 rounded-xl border border-border bg-surface hover:border-danger/50 hover:text-danger text-xs font-semibold text-ink-muted inline-flex items-center gap-1"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>削除</span>
@@ -1591,14 +1591,14 @@ export function SettingsScreen() {
                         <button
                           type="button"
                           onClick={() => void handleDeleteBook(book.bookId, book.title)}
-                          className="min-h-[38px] px-3 rounded-lg bg-danger text-white text-xs font-bold"
+                          className="min-h-[44px] px-3.5 rounded-xl bg-danger text-white text-xs font-bold"
                         >
                           削除確定
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteBookId(null)}
-                          className="min-h-[38px] px-2.5 rounded-lg bg-surface border border-border text-xs font-semibold text-ink-muted"
+                          className="min-h-[44px] px-3 rounded-xl bg-surface border border-border text-xs font-semibold text-ink-muted"
                         >
                           中止
                         </button>

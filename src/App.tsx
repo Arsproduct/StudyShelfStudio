@@ -217,10 +217,12 @@ export function App() {
         onClose={() => setEditingQuestion(null)}
       />
 
-      {/* Global Toast Region */}
+      {/* Global Toast Region (Top-aligned so it never covers BottomNav, Quiz choices, or Explanation Sheet CTAs) */}
       <div
         aria-live="polite"
-        className="fixed z-50 left-4 right-4 bottom-20 md:bottom-6 md:left-auto md:right-6 md:w-96 flex flex-col gap-2 pointer-events-none"
+        className={`fixed z-50 left-3 right-3 sm:left-auto sm:right-6 sm:w-96 flex flex-col gap-2 pointer-events-none ${
+          fullScreen ? 'top-16' : 'top-3 sm:top-4'
+        }`}
       >
         <AnimatePresence>
           {toasts.map((toast) => {
@@ -235,17 +237,17 @@ export function App() {
             return (
               <motion.div
                 key={toast.id}
-                initial={{ opacity: 0, y: 12, scale: 0.96 }}
+                initial={{ opacity: 0, y: -10, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 8, scale: 0.96 }}
-                className={`pointer-events-auto rounded-xl border px-3.5 py-2.5 shadow-lg flex items-center justify-between gap-2 text-xs sm:text-sm font-medium ${toneStyle}`}
+                exit={{ opacity: 0, y: -8, scale: 0.96 }}
+                className={`pointer-events-auto rounded-xl border pl-3.5 pr-1.5 py-1.5 shadow-lg flex items-center justify-between gap-2 text-xs sm:text-sm font-medium ${toneStyle}`}
               >
-                <span className="min-w-0 leading-snug">{toast.message}</span>
+                <span className="min-w-0 leading-snug py-1">{toast.message}</span>
                 <button
                   type="button"
                   onClick={() => dismissToast(toast.id)}
                   aria-label="通知を閉じる"
-                  className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center hover:bg-white/15 shrink-0"
+                  className="min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center hover:bg-white/15 shrink-0"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>

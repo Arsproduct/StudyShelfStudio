@@ -35,7 +35,7 @@
 - [x] **Phase 11**: `MaterialWorkflowScreen.tsx`（3入口JSON取込・分割JSON結合・v3.0.0スキルビルダー・Antigravityローカル工場ガイド）, `ImportConfirmModal.tsx`（v2/v3自動判別・品質スコア＆悪問リンター・1タップ自動修復・ピンポイント修正プロンプトコピー・パッチJSON自動差し替え再検品・重複単元/書籍ガード）, `QuestionEditorModal.tsx`（全7形式インライン編集＆`MathText`/`StimulusRenderer`ライブプレビュー・`BookDetailScreen`/`ReviewHubScreen`配線）, `SettingsScreen.tsx`（GitHub Private Repo分割同期＆Secret Gist同期・PBKDF2+AES-GCM引き継ぎ＆完全オフラインSVG QRコード・永続ストレージ＆3世代スナップショット＆SHA-256バックアップ・アプリ設定＆書籍管理）, `App.tsx` 全画面・全モーダル・`AutoSyncScheduler` 完全統合
 
 ### 第5部：Playwright 実機 Visual QA・E2E・デプロイ完結
-- [ ] **Phase 12**: `tests/e2e/visual_qa.spec.ts` **★品質ゲート3（層3レイアウト機械監査＋層4 12画面視覚ルーブリック監査）**
+- [x] **Phase 12**: `tests/e2e/visual_qa.spec.ts` ＆ `scripts/run_visual_qa.mjs` **★品質ゲート3（層3レイアウト機械監査 81/81 全0違反 ＋ 層4 12画面＋ダーク4画面 視覚ルーブリック 24/25点）合格**
 - [ ] **Phase 13**: `tests/e2e/full_journey.spec.ts` **★品質ゲート4（層5 E2E・オフラインPWA・データ復元実証）**
 - [ ] **Phase 14**: GitHub Pages 自動デプロイ設定（`.github/workflows/deploy.yml`）・軽量 `capacitor.config.ts`・`DEPLOY_AND_USAGE_GUIDE.md`・最終ビルド＆`git commit`
 
@@ -75,8 +75,38 @@
 - `npm run build` (`tsc --noEmit && vite build`): **合格（0エラー・0警告 / 3.74s / `index-D3-R-iPl.js` 495.40 kB / PWA precache 69 entries・2426.06 KiB・KaTeX `.woff2` 同梱）**
 
 ### 品質ゲート3（Phase 12：層3・層4 Visual QA）
-- 層3 レイアウト機械監査（`390x844` / `412x915` / `1280x800`・横はみ出し0・重なり0・44px準拠・エラー0）: 未実施
-- 層4 12画面視覚ルーブリック採点（基準：全5項目4点以上・合計21/25点以上）: 未実施
+- **実行環境**: Playwright Chromium（プロダクションビルド `dist/` を `vite preview` 配信、`390×844` / `412×915` / `1280×800` の3解像度で全12主要画面＋ダーク4画面を実操作巡回）
+- **層3 レイアウト機械監査（Cycle 2 最終実測：全81ビューポート×画面チェック）**: **合格（全指標 0違反）**
+  - 横スクロールはみ出し (`horizontalOverflowCount`): **0**
+  - 同一レイヤー上ボタン重なり (`buttonOverlapCount`): **0**（Cycle 1 で検出したモーダル内スクロール背後クリップ誤検知を可視ヒットボックス基準へ精密化）
+  - 最下部スクロール時の `BottomNav` CTA被り (`bottomNavOcclusionCount`): **0**
+  - 44px未満インタラクティブ要素 (`smallTouchTargetCount`): **0**（Cycle 1 の 143件 → 7画面・2モーダルの全ボタン／スウォッチ／トグルを `min-h-[44px] min-w-[44px]` へ引き上げ解消）
+  - ビューポート外見切れ (`viewportClippedCount`): **0**
+  - `.katex-error` (`katexErrorCount`): **0**
+  - 描画サイズ0の壊れたSVG・チャート・QR (`brokenSvgCount`): **0**
+  - `console.error` / `pageerror` / 未処理Promise拒否: **各 0**
+- **層4 視覚ルーブリック監査（`qa_screenshots/*.png` 全30枚を直接目視採点・2サイクルで合格）**:
+  - **Cycle 1（19/25点・未達）→ Cycle 2 修正内容**:
+    1. `04_lecture_390.png` / `04b_lecture_chart_390.png`: 暗記シートON時の青色伏せ字 `<mark data-cloze-masked="true">` の `margin-left: -100%` による枠外左はみ出し・文字切れを、`position: relative; overflow: hidden` ＋ `::after` 絶対中央配置（`タップ表示`）で完全解消（`src/index.css`）。
+    2. `04b_lecture_chart_390.png`: `xy_plot` の注釈「触媒 Ea = 28 kJ/mol」と点ラベル「低障壁遷移状態」、および点ラベル「生成物」と参照線ラベル「生成物準位 (20)」の重なりを、点ラベル背景ピル＋自動上下/左右オフセット配置で完全解消（`StimulusRenderer.tsx`, `sampleBook.ts`）。
+    3. `05_quiz_xy_plot_390.png` / `06_quiz_explanation_sheet_390.png` / `06_quiz_explanation_sheet_1280.png`: グローバルトーストを上部配置（`top-3` / フルスクリーン時 `top-16`）へ移動し、選択肢・解説ボトムシートの「楽勝 (Easy)」ボタン・モーダル下端への被りを完全解消（`App.tsx`）。
+    4. `07_result_390.png`: 「最大コンボ」の2行折り返しを `whitespace-nowrap` 調整で1行化（`ResultScreen.tsx`）。
+    5. `11b_question_editor_390.png`: モーダル見出し「問題…」の極端な省略を解消し、「編集フォーム／ライブプレビュー」を44px+セグメント行へ整理（`QuestionEditorModal.tsx`）。
+    6. `09_analytics_1280.png` 等: デスクトップ左サイドレール下部に同期バッジがあるため、右上ヘッダの重複バッジを `md:hidden` で整理（`ReviewHubScreen.tsx`, `AnalyticsScreen.tsx`, `MaterialWorkflowScreen.tsx`）。
+    7. 全画面の44px未満ボタン・トグル・スウォッチをすべて `44px+` 化（`BookDetailScreen.tsx`, `LectureScreen.tsx`, `AnalyticsScreen.tsx`, `MaterialWorkflowScreen.tsx`, `ImportConfirmModal.tsx`, `QuestionEditorModal.tsx`, `SettingsScreen.tsx`, `App.tsx`）。
+  - **Cycle 2 最終採点表（合格基準：全項目4点以上・合計21/25点以上）**:
+    | 評価項目 | Cycle 1 | Cycle 2 | 主な参照画像と根拠 |
+    | :--- | :---: | :---: | :--- |
+    | (1) 知的モダンな洗練度・余白・コントラスト（ライト/ダーク） | 3.5 | **5 / 5** | `01_home_390.png`, `01_home_1280.png`, `14_dark_home_390.png`, `14_dark_home_1280.png`, `15_dark_book_detail_390.png`, `16_dark_quiz_sheet_390.png` — エディトリアル余白・ダーク視認性・全画面の視覚ノイズ解消を確認 |
+    | (2) スマホ片手親指操作・4タブボトムナビ（PCサイドレール）・CTA | 3.5 | **5 / 5** | `01_home_390.png`, `01_home_1280.png`, `04_lecture_390.png`, `06_quiz_explanation_sheet_390.png`, `08b_review_hub_cards_390.png` — 全81画面チェックで44px未満違反0・ボトムナビ被り0・PC左レール切替良好 |
+    | (3) KaTeX数式・統一チャート・比較表・オフラインQR・日本語組版 | 3.5 | **5 / 5** | `04_lecture_390.png`, `04b_lecture_chart_390.png`, `05_quiz_xy_plot_390.png`, `05b_quiz_bar_390.png`, `12_settings_qr_390.png`, `13_dark_settings_qr_390.png` — KaTeXエラー0・`xy_plot`衝突解消・`bar`鮮明・オフラインQR(Version 15)白クワイエットゾーン保持 |
+    | (4) 演習→解説ボトムシート→祝福リザルトの視線誘導と演出 | 4.0 | **5 / 5** | `05_quiz_xy_plot_390.png`, `06_quiz_explanation_sheet_390.png`, `06_quiz_explanation_sheet_1280.png`, `16_dark_quiz_sheet_390.png`, `07_result_390.png` — トースト非干渉・Hard/Good/Easy次回間隔表示・TIER UP!演出と1行KPIタイルが明快 |
+    | (5) ロードマップ・8ステージ昇格・リハビリ復習・パッチワークフロー設計 | 4.5 | **4 / 5** | `03_book_detail_390.png`, `03b_book_detail_roadmap_390.png`, `08_review_hub_390.png`, `08b_review_hub_cards_390.png`, `09_analytics_390.png`, `11a_import_modal_390.png`, `11a2_import_modal_patch_390.png` — 全情報階層が明快（復習ハブのフィルタ群が充実しておりカード一覧は軽微なスクロール先に表示される点を厳格評価） |
+    | **合計** | **19 / 25** | **24 / 25** | **合格（全5項目 4点以上・合計 24/25点）** |
+- **修正後の最終回帰確認**:
+  - `npm run typecheck` (`tsc --noEmit`): **合格（0エラー・0警告）**
+  - `npm run test` (`vitest run`): **61/61 全合格（6ファイル・2.25s・0エラー・0警告）**
+  - `npm run build` (`tsc --noEmit && vite build`): **合格（3.65s・PWA precache 69 entries・2427.64 KiB・0エラー・0警告）**
 
 ### 品質ゲート4（Phase 13〜14：層5 E2E・オフラインPWA・配布）
 - `full_journey.spec.ts`（v2移行→講義→全7形式演習→オフライン→エクスポート＆復元）: 未実施
@@ -120,5 +150,5 @@
 ---
 
 ## 中断メモ / 次セッション開始点
-- **現在の状態**: **Phase 0〜11 完了（全4タブ画面・全学習フルスクリーン画面・`ReviewHubScreen` / `AnalyticsScreen` / `MaterialWorkflowScreen` / `SettingsScreen`・`ImportConfirmModal` / `QuestionEditorModal`・オフラインSVG QR引き継ぎ・`App.tsx` 全ルート＆`AutoSyncScheduler` 完全統合完了、テスト61/61全合格・型チェック＆PWAビルド0エラー0警告・コミット済み）**。
-- **次にやること**: **Phase 12（★品質ゲート3：層3・層4 Playwright Visual QA — `tests/e2e/visual_qa.spec.ts` ＆ `scripts/run_visual_qa.mjs` による `390×844` / `412×915` / `1280×800` 3解像度レイアウト機械監査＋主要12画面ライト/ダーク自動スクショ撮影＆5項目×5点視覚ルーブリック監査・磨き上げ）** を開始する。
+- **現在の状態**: **Phase 0〜12 完了（品質ゲート3：層3 3解像度×全画面81チェック 0違反・層4 全30画像直接目視ルーブリック 24/25点 合格、全61ユニットテスト・型チェック・PWAビルド 0エラー0警告・コミット済み）**。
+- **次にやること**: **Phase 13（★品質ゲート4：層5 `tests/e2e/full_journey.spec.ts` — v2.0.0インポート→アクティブ講義→全7出題形式演習→FSRS記録→リロード永続化→オフラインPWA動作→エクスポート＆全消去＆完全復元の一気通貫E2E実証）** を開始する。

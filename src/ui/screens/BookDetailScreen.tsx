@@ -749,7 +749,7 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                                         type="button"
                                         onClick={() => toggleUnitQuestions(unitRec.unitId)}
                                         aria-expanded={expandedQuestionUnits.has(unitRec.unitId)}
-                                        className="w-full min-h-[38px] px-1 flex items-center justify-between text-xs font-semibold text-ink-muted hover:text-brand transition-colors"
+                                        className="w-full min-h-[44px] px-1 flex items-center justify-between text-xs font-semibold text-ink-muted hover:text-brand transition-colors"
                                       >
                                         <span className="inline-flex items-center gap-1.5">
                                           <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -797,7 +797,7 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                                                     questionId: q.question_id,
                                                   });
                                                 }}
-                                                className="min-h-[38px] px-2.5 rounded-lg border border-border bg-surface hover:border-brand/50 text-xs font-bold text-brand inline-flex items-center gap-1 shrink-0"
+                                                className="min-h-[44px] min-w-[44px] px-3 rounded-lg border border-border bg-surface hover:border-brand/50 text-xs font-bold text-brand inline-flex items-center justify-center gap-1 shrink-0"
                                               >
                                                 <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
                                                 <span>編集</span>

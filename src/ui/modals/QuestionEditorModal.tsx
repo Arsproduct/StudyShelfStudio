@@ -241,69 +241,69 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
           className="w-full sm:max-w-3xl max-h-[94dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-surface border border-border shadow-2xl overflow-hidden"
         >
           {/* Header */}
-          <div className="px-4 py-3 sm:px-5 border-b border-border flex items-center justify-between gap-2 shrink-0">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <Edit3 className="h-4 w-4 text-brand shrink-0" aria-hidden="true" />
-                <h2
-                  id="question-editor-title"
-                  className="text-sm sm:text-base font-bold text-ink truncate"
-                >
-                  問題インライン編集
-                </h2>
-                {draft && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-soft text-brand shrink-0">
-                    {TYPE_LABELS[draft.type]}
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] font-mono text-ink-muted truncate mt-0.5">
-                {target.questionId}
-              </p>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              {/* Edit / Preview Toggle */}
-              <div className="inline-flex rounded-xl border border-border bg-elevated p-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    playTapSound();
-                    setViewMode('edit');
-                  }}
-                  className={`min-h-[36px] px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-colors ${
-                    viewMode === 'edit'
-                      ? 'bg-surface text-brand shadow-2xs'
-                      : 'text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>編集</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    playTapSound();
-                    setViewMode('preview');
-                  }}
-                  className={`min-h-[36px] px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-colors ${
-                    viewMode === 'preview'
-                      ? 'bg-surface text-brand shadow-2xs'
-                      : 'text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>プレビュー</span>
-                </button>
+          <div className="px-4 py-3 sm:px-5 border-b border-border space-y-2.5 shrink-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Edit3 className="h-4 w-4 text-brand shrink-0" aria-hidden="true" />
+                  <h2
+                    id="question-editor-title"
+                    className="text-sm sm:text-base font-bold text-ink"
+                  >
+                    問題インライン編集
+                  </h2>
+                  {draft && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-soft text-brand shrink-0">
+                      {TYPE_LABELS[draft.type]}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] font-mono text-ink-muted truncate mt-0.5">
+                  {target.questionId}
+                </p>
               </div>
 
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="編集モーダルを閉じる"
-                className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-ink-muted hover:text-ink hover:bg-elevated"
+                className="min-w-[44px] min-h-[44px] -mr-1 rounded-xl flex items-center justify-center text-ink-muted hover:text-ink hover:bg-elevated shrink-0"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            {/* Edit / Live Preview Segmented Switch (44px+ touch targets, never truncates title) */}
+            <div className="grid grid-cols-2 rounded-xl border border-border bg-elevated p-1 gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  playTapSound();
+                  setViewMode('edit');
+                }}
+                className={`min-h-[44px] px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  viewMode === 'edit'
+                    ? 'bg-surface text-brand shadow-2xs border border-border/80'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>編集フォーム</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playTapSound();
+                  setViewMode('preview');
+                }}
+                className={`min-h-[44px] px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  viewMode === 'preview'
+                    ? 'bg-surface text-brand shadow-2xs border border-border/80'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>ライブプレビュー</span>
               </button>
             </div>
           </div>
@@ -736,7 +736,7 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
                             },
                           });
                         }}
-                        className="min-h-[40px] px-3 rounded-xl border border-border bg-surface text-xs font-bold text-brand inline-flex items-center gap-1"
+                        className="min-h-[44px] px-3.5 rounded-xl border border-border bg-surface text-xs font-bold text-brand inline-flex items-center gap-1"
                       >
                         <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>選択肢を追加</span>
@@ -985,7 +985,7 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
                                 setDraft({ ...draft, answer: nextAns });
                               }}
                               aria-label="上へ移動"
-                              className="min-w-[40px] min-h-[44px] rounded-xl border border-border bg-surface text-ink-muted disabled:opacity-35 flex items-center justify-center"
+                              className="min-w-[44px] min-h-[44px] rounded-xl border border-border bg-surface text-ink-muted disabled:opacity-35 flex items-center justify-center"
                             >
                               <ArrowUp className="h-4 w-4" aria-hidden="true" />
                             </button>
@@ -1001,7 +1001,7 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
                                 setDraft({ ...draft, answer: nextAns });
                               }}
                               aria-label="下へ移動"
-                              className="min-w-[40px] min-h-[44px] rounded-xl border border-border bg-surface text-ink-muted disabled:opacity-35 flex items-center justify-center"
+                              className="min-w-[44px] min-h-[44px] rounded-xl border border-border bg-surface text-ink-muted disabled:opacity-35 flex items-center justify-center"
                             >
                               <ArrowDown className="h-4 w-4" aria-hidden="true" />
                             </button>
@@ -1187,7 +1187,7 @@ export function QuestionEditorModal({ target, onClose }: QuestionEditorModalProp
                       <button
                         type="button"
                         onClick={() => setStimulusText('')}
-                        className="text-[11px] font-bold text-danger hover:underline"
+                        className="min-h-[44px] px-3 rounded-xl border border-danger/30 bg-danger-soft text-xs font-bold text-danger hover:bg-danger/15 shrink-0"
                       >
                         図表を削除
                       </button>

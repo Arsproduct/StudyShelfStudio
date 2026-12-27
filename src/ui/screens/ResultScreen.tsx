@@ -261,10 +261,10 @@ export function ResultScreen({ summary }: ResultScreenProps) {
           </div>
 
           {/* 3 Compact Metric Tiles */}
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="rounded-2xl bg-elevated border border-border p-3 text-center">
-              <div className="text-[11px] font-semibold text-ink-muted flex items-center justify-center gap-1">
-                <Sparkles className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-2xl bg-elevated border border-border px-2 py-3 text-center">
+              <div className="text-[10.5px] sm:text-[11px] font-semibold text-ink-muted flex items-center justify-center gap-1 whitespace-nowrap">
+                <Sparkles className="h-3.5 w-3.5 text-brand shrink-0" aria-hidden="true" />
                 <span>獲得XP</span>
               </div>
               <div className="text-base sm:text-lg font-extrabold text-brand mt-1 tabular-nums">
@@ -272,9 +272,9 @@ export function ResultScreen({ summary }: ResultScreenProps) {
               </div>
             </div>
 
-            <div className="rounded-2xl bg-elevated border border-border p-3 text-center">
-              <div className="text-[11px] font-semibold text-ink-muted flex items-center justify-center gap-1">
-                <Flame className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
+            <div className="rounded-2xl bg-elevated border border-border px-2 py-3 text-center">
+              <div className="text-[10.5px] sm:text-[11px] font-semibold text-ink-muted flex items-center justify-center gap-1 whitespace-nowrap">
+                <Flame className="h-3.5 w-3.5 text-amber-500 shrink-0" aria-hidden="true" />
                 <span>最大コンボ</span>
               </div>
               <div className="text-base sm:text-lg font-extrabold text-ink mt-1 tabular-nums">
@@ -282,9 +282,9 @@ export function ResultScreen({ summary }: ResultScreenProps) {
               </div>
             </div>
 
-            <div className="rounded-2xl bg-elevated border border-border p-3 text-center">
-              <div className="text-[11px] font-semibold text-ink-muted flex items-center justify-center gap-1">
-                <Clock className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
+            <div className="rounded-2xl bg-elevated border border-border px-2 py-3 text-center">
+              <div className="text-[10.5px] sm:text-[11px] font-semibold text-ink-muted flex items-center justify-center gap-1 whitespace-nowrap">
+                <Clock className="h-3.5 w-3.5 text-ink-muted shrink-0" aria-hidden="true" />
                 <span>所要時間</span>
               </div>
               <div className="text-base sm:text-lg font-extrabold text-ink mt-1 tabular-nums">

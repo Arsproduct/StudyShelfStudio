@@ -808,7 +808,7 @@ export function ImportConfirmModal({
                       <button
                         type="button"
                         onClick={() => setShowIssuesList((v) => !v)}
-                        className="w-full min-h-[36px] flex items-center justify-between text-xs font-bold text-ink"
+                        className="w-full min-h-[44px] flex items-center justify-between text-xs font-bold text-ink"
                       >
                         <span>検出された指摘一覧（{lintReport.issues.length}件）</span>
                         {showIssuesList ? (
@@ -918,7 +918,7 @@ export function ImportConfirmModal({
                         <button
                           type="button"
                           onClick={() => void handlePastePatchFromClipboard()}
-                          className="min-h-[36px] px-2.5 rounded-lg border border-border bg-surface hover:bg-brand-soft text-xs font-semibold text-ink-muted hover:text-brand inline-flex items-center gap-1"
+                          className="min-h-[44px] px-3 rounded-xl border border-border bg-surface hover:bg-brand-soft text-xs font-semibold text-ink-muted hover:text-brand inline-flex items-center gap-1.5"
                         >
                           <Clipboard className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>クリップボードから貼付</span>

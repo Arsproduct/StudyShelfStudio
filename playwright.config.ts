@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const useSystemChrome = process.env.PW_USE_CHROME === '1';
+const useExternalServer = process.env.PW_EXTERNAL_SERVER === '1';
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -21,10 +22,14 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
   ],
-  webServer: {
-    command: 'npm run preview -- --host 127.0.0.1 --port 4173',
-    url: 'http://127.0.0.1:4173',
-    reuseExistingServer: !process.env.CI,
-    timeout: 60_000,
-  },
+  ...(useExternalServer
+    ? {}
+    : {
+        webServer: {
+          command: 'node ./node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4173',
+          url: 'http://127.0.0.1:4173',
+          reuseExistingServer: !process.env.CI,
+          timeout: 60_000,
+        },
+      }),
 });

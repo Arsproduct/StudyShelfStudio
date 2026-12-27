@@ -430,7 +430,9 @@ export function AnalyticsScreen() {
             分析・ツール
           </h1>
         </div>
-        <SyncStatusBadge compact />
+        <div className="md:hidden">
+          <SyncStatusBadge compact />
+        </div>
       </header>
 
       {/* Studio Quick Access Cards (1-Tap to Material Workflow & Settings) */}
@@ -816,7 +818,7 @@ export function AnalyticsScreen() {
                         playTapSound();
                         openBook(book.bookId);
                       }}
-                      className="min-w-0 text-left group flex items-center gap-2"
+                      className="min-w-0 min-h-[44px] -my-1.5 py-1 text-left group flex items-center gap-2"
                     >
                       <span
                         className="h-3 w-3 rounded-full shrink-0"

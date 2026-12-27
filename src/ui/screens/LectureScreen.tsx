@@ -578,7 +578,7 @@ export function LectureScreen({
                     ? '読み上げを再開'
                     : 'このカードを音声読み上げ'
               }
-              className={`min-h-[44px] px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+              className={`min-w-[44px] min-h-[44px] px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
                 ttsState.status === 'speaking'
                   ? 'bg-brand-soft border-brand/40 text-brand'
                   : ttsState.status === 'paused'
@@ -628,7 +628,7 @@ export function LectureScreen({
               aria-pressed={settings.ttsAutoAdvance}
               aria-label="自動次カード読み上げ切替"
               title="自動次カード読み上げ"
-              className={`min-h-[44px] px-2.5 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
+              className={`min-w-[44px] min-h-[44px] px-2.5 rounded-xl border text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors ${
                 settings.ttsAutoAdvance
                   ? 'bg-brand-soft border-brand/35 text-brand'
                   : 'bg-elevated border-border text-ink-muted hover:text-ink'

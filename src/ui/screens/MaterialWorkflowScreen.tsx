@@ -372,7 +372,9 @@ export function MaterialWorkflowScreen({
             </p>
           </div>
         </div>
-        <SyncStatusBadge compact />
+        <div className="md:hidden">
+          <SyncStatusBadge compact />
+        </div>
       </header>
 
       {/* 4-Mode Tab Switcher (390px-safe 2x2 on narrow mobile, 4-col on sm+) */}
@@ -561,7 +563,7 @@ export function MaterialWorkflowScreen({
                     <button
                       type="button"
                       onClick={() => setQueuedFiles([])}
-                      className="min-h-[36px] px-2.5 rounded-lg border border-border bg-elevated text-xs font-semibold text-ink-muted"
+                      className="min-h-[44px] min-w-[44px] px-3 rounded-xl border border-border bg-elevated text-xs font-semibold text-ink-muted"
                     >
                       クリア
                     </button>
@@ -616,7 +618,7 @@ export function MaterialWorkflowScreen({
                             onClick={() =>
                               openModalWithRawText(item.content, item.name, item.id)
                             }
-                            className="min-h-[36px] px-3 rounded-lg bg-surface border border-border text-xs font-bold text-brand hover:border-brand/50"
+                            className="min-h-[44px] px-3 rounded-xl bg-surface border border-border text-xs font-bold text-brand hover:border-brand/50"
                           >
                             検品・取込
                           </button>
@@ -678,13 +680,13 @@ export function MaterialWorkflowScreen({
                             pushToast('直接テキスト欄へペーストしてください', 'warning');
                           }
                         }}
-                        className="min-h-[36px] px-2.5 rounded-lg border border-border bg-surface text-[11px] font-semibold text-ink-muted hover:text-brand inline-flex items-center gap-1"
+                        className="min-h-[44px] min-w-[44px] px-3 rounded-xl border border-border bg-surface text-xs font-semibold text-ink-muted hover:text-brand inline-flex items-center justify-center gap-1"
                       >
                         <Clipboard className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>貼付</span>
                       </button>
 
-                      <label className="min-h-[36px] px-2.5 rounded-lg border border-border bg-surface text-[11px] font-semibold text-ink-muted hover:text-brand inline-flex items-center gap-1 cursor-pointer">
+                      <label className="min-h-[44px] min-w-[44px] px-3 rounded-xl border border-border bg-surface text-xs font-semibold text-ink-muted hover:text-brand inline-flex items-center justify-center gap-1 cursor-pointer">
                         <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>ファイル</span>
                         <input
@@ -707,7 +709,7 @@ export function MaterialWorkflowScreen({
                             )
                           }
                           aria-label={`Part ${idx + 1} を削除`}
-                          className="min-w-[36px] min-h-[36px] rounded-lg border border-border bg-surface text-ink-muted hover:text-danger flex items-center justify-center"
+                          className="min-w-[44px] min-h-[44px] rounded-xl border border-border bg-surface text-ink-muted hover:text-danger flex items-center justify-center"
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
@@ -857,9 +859,9 @@ export function MaterialWorkflowScreen({
                       type="button"
                       onClick={() => setThemeColor(hex)}
                       aria-label={`テーマカラー ${hex}`}
-                      className={`h-9 w-9 rounded-xl border-2 transition-transform ${
+                      className={`h-11 w-11 rounded-xl border-2 transition-transform ${
                         themeColor.toLowerCase() === hex.toLowerCase()
-                          ? 'border-ink scale-110'
+                          ? 'border-ink ring-2 ring-brand/40'
                           : 'border-transparent hover:scale-105'
                       }`}
                       style={{ backgroundColor: hex }}
@@ -870,7 +872,7 @@ export function MaterialWorkflowScreen({
                     aria-label="カスタムカラー選択"
                     value={themeColor}
                     onChange={(e) => setThemeColor(e.target.value)}
-                    className="h-9 w-12 rounded-xl border border-border bg-surface cursor-pointer p-0.5"
+                    className="h-11 w-12 rounded-xl border border-border bg-surface cursor-pointer p-0.5"
                   />
                   <span className="text-xs font-mono text-ink-muted">{themeColor}</span>
                 </div>
@@ -1064,7 +1066,7 @@ export function MaterialWorkflowScreen({
                       pushToast(ok ? 'CLIコマンドをコピーしました' : 'コピー失敗', 'info');
                     }}
                     aria-label="検品コマンドをコピー"
-                    className="min-w-[36px] min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0"
+                    className="min-w-[44px] min-h-[44px] rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0"
                   >
                     <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>

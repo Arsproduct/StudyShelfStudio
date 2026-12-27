@@ -1403,9 +1403,9 @@ describe('Step A: pageRef, buildAssessmentCourses, formatQuizHeaderTitle, ghost 
         stimulus: null,
         payload: {
           statement_html: `結晶構造に関する命題${idx + 1}は成り立つ。`,
-          correction_html: '',
+          correction_html: idx % 2 === 0 ? '' : `命題${idx + 1}の正しい条件に訂正した内容。`,
         },
-        answer: true,
+        answer: idx % 2 === 0,
         explanation: {
           core: `構造化学の原理に基づき命題${idx + 1}が成立する理由を明確に示せる。`,
           distractor_analysis: '類似概念との取り違えによる誤判断に注意する必要がある。',
@@ -1532,5 +1532,481 @@ describe('Review Theme Filter & Weakness Sorting (v3.4)', () => {
     expect(shouldShowThemeSearch(8)).toBe(false);
     expect(shouldShowThemeSearch(9)).toBe(true);
     expect(shouldShowThemeSearch(40)).toBe(true);
+  });
+});
+
+// ============================================================================
+// 7. Enhanced Bad-Question Linter Rules (6-Format Policy & Test-Wiseness Gates)
+// ============================================================================
+
+describe('Enhanced Bad-Question Linter Rules (9 Anti-Test-Wiseness & 6-Format Gates)', () => {
+  function buildClean6FormatUnit(): UnitV3 {
+    const u = migrateUnitV2ToV3(buildSampleV2Unit());
+    u.unit.page_range = '10-16';
+    u.questions.forEach((q, idx) => {
+      q.source_page = String(11 + idx);
+    });
+    // Ensure true_false has balanced pair if needed
+    u.source_metrics = computeSourceMetrics(u.lecture_cards, u.questions, u.source_metrics);
+    return u;
+  }
+
+  it('passes cleanly (0 warnings, 100/100) on valid 6-format unit with legitimate chemical negations and 2x2 symmetric matrix', () => {
+    const unit = buildClean6FormatUnit();
+    // Replace q-sc with a clean 2x2 symmetric matrix & legitimate chemical property ("電荷を持たない" / "Alを含まない")
+    unit.questions[0] = {
+      question_id: 'q-clean-2x2',
+      difficulty: 48,
+      difficulty_band: 'standard',
+      discrimination: 1.15,
+      type: 'single_choice',
+      concept_tag: 'TO4四面体骨格',
+      prompt_html: 'AlPO と SAPO の骨格電荷および主構成元素の組み合わせとして適切なものを選べ。',
+      stimulus: null,
+      payload: {
+        choices: [
+          { id: 'A', text_html: 'AlPO は電荷を持たない、SAPO は負電荷を持つ' },
+          { id: 'B', text_html: 'AlPO は電荷を持たない、SAPO は正電荷を持つ' },
+          { id: 'C', text_html: 'AlPO は負電荷を持つ、SAPO は負電荷を持つ' },
+          { id: 'D', text_html: 'AlPO は負電荷を持つ、SAPO は正電荷を持つ' },
+        ],
+      },
+      answer: 'A',
+      explanation: {
+        core: 'AlPO は Al(+3) と P(+5) の交互配列で中性であり、P の一部を Si(+4) で置換した SAPO は負電荷を持つ。',
+        distractor_analysis: 'B〜D は AlPO または SAPO の骨格電荷を取り違えている。',
+        takeaway: '置換前後の酸化数差から骨格電荷を判断する。',
+      },
+      source_page: '11',
+    };
+    // Add a second true_false with answer=false using concrete substitution (no meta-negation) and chemical property "Alを含まない"
+    unit.questions.push({
+      question_id: 'q-tf-clean-false',
+      difficulty: 34,
+      difficulty_band: 'basic',
+      discrimination: 1.05,
+      type: 'true_false',
+      concept_tag: '細孔分類',
+      prompt_html: '次の記述の正誤を判定せよ。',
+      stimulus: null,
+      payload: {
+        statement_html:
+          '骨格にAlを含まない純シリカライトは、Al(+3) 置換サイトを多く含む低シリカゼオライトより高いイオン交換容量を示す。',
+        correction_html:
+          'Alを含まない純シリカライトは電気的に中性であり、イオン交換容量は低シリカゼオライトの方が高い。',
+      },
+      answer: false,
+      explanation: {
+        core: '純シリカライトは骨格電荷が中性であるため、イオン交換容量は Al 置換量の多い低シリカゼオライトより小さい。',
+        distractor_analysis: 'Al 含有量とイオン交換容量の大小関係を逆に取り違えやすい。',
+        takeaway: 'イオン交換容量は骨格中の Al 置換量（負電荷密度）に比例する。',
+      },
+      source_page: '13',
+    });
+    unit.source_metrics = computeSourceMetrics(unit.lecture_cards, unit.questions, unit.source_metrics);
+
+    const report = lintUnit(unit);
+    expect(report.issues).toEqual([]);
+    expect(report.errorCount).toBe(0);
+    expect(report.warningCount).toBe(0);
+    expect(report.score).toBe(100);
+  });
+
+  it('1) detects disallowed_short_recall as warning while remaining schema-valid for legacy compatibility', () => {
+    const unit = buildClean6FormatUnit();
+    unit.questions.push({
+      question_id: 'q-legacy-sr',
+      difficulty: 60,
+      difficulty_band: 'standard',
+      discrimination: 1.1,
+      type: 'short_recall',
+      concept_tag: 'TO4四面体骨格',
+      prompt_html: '骨格負電荷が生じる理由を述べよ。',
+      stimulus: null,
+      payload: {
+        model_answer_html: 'Si(+4)の一部がAl(+3)に置換されるため負電荷が生じる。',
+        key_terms: ['同形置換', '負電荷'],
+      },
+      answer: 'Si(+4)のAl(+3)置換による負電荷発生',
+      explanation: {
+        core: '4価のSiを3価のAlで置換すると電荷不足により-1の負電荷が生じる。',
+        distractor_analysis: '',
+        takeaway: '置換前後の酸化数差で電荷を算出する。',
+      },
+      source_page: '17',
+    });
+    unit.source_metrics = computeSourceMetrics(unit.lecture_cards, unit.questions, unit.source_metrics);
+
+    // Must still parse cleanly for backward compatibility
+    expect(() => UnitV3Schema.parse(unit)).not.toThrow();
+
+    const report = lintUnit(unit);
+    expect(report.errorCount).toBe(0);
+    expect(report.issues.some((i) => i.ruleId === 'disallowed_short_recall')).toBe(true);
+    expect(report.score).toBeLessThan(100);
+  });
+
+  it('2) detects meta_negation_distractor in choice distractors & true_false statements without false-positiving on chemical properties', () => {
+    const unit = buildClean6FormatUnit();
+    // Bad single_choice with meta-negation distractor ("報告されていない", "難しい")
+    unit.questions[0] = {
+      question_id: 'q-meta-sc',
+      difficulty: 42,
+      difficulty_band: 'standard',
+      discrimination: 1.1,
+      type: 'single_choice',
+      concept_tag: 'TO4四面体骨格',
+      prompt_html: 'ゼオライト結晶化の経路について適切な記述を選べ。',
+      stimulus: null,
+      payload: {
+        choices: [
+          { id: 'A', text_html: '非晶質前駆体の内部および表面から結晶核が生じる経路が確認されている。' },
+          { id: 'B', text_html: '液相を介した前駆体表面からの核生成は報告されていない。' },
+          { id: 'C', text_html: '新規骨格を非水熱条件で設計することは極めて難しい。' },
+          { id: 'D', text_html: '低温の溶液中で前駆体粒子が緩やかに凝集して成長する。' },
+        ],
+      },
+      answer: 'A',
+      explanation: {
+        core: '二段階核生成では前駆体の内部および表面からの核生成が観察されている。',
+        distractor_analysis: 'B・C・D は実測知見と異なる。',
+        takeaway: '内部核生成と表面核生成の両経路を押さえる。',
+      },
+      source_page: '11',
+    };
+    // Bad true_false with meta-negation / absolute tell ("必須であり", "知られていない")
+    unit.questions[2] = {
+      question_id: 'q-meta-tf',
+      difficulty: 28,
+      difficulty_band: 'basic',
+      discrimination: 1.0,
+      type: 'true_false',
+      concept_tag: '細孔分類',
+      prompt_html: '次の記述の正誤を判定せよ。',
+      stimulus: null,
+      payload: {
+        statement_html: '結晶化にはヒドロゲル経由が必須であり、均一液相からの直接析出は知られていない。',
+        correction_html: '条件によっては均一液相から直接析出する場合もある。',
+      },
+      answer: false,
+      explanation: {
+        core: '条件によっては均一な液相から直接析出する場合もある。',
+        distractor_analysis: '必須と断定する点が誤り。',
+        takeaway: '主経路と例外経路を整理する。',
+      },
+      source_page: '13',
+    };
+    unit.source_metrics = computeSourceMetrics(unit.lecture_cards, unit.questions, unit.source_metrics);
+
+    const report = lintUnit(unit);
+    const metaIssues = report.issues.filter((i) => i.ruleId === 'meta_negation_distractor');
+    expect(metaIssues.map((i) => i.questionId)).toEqual(['q-meta-sc', 'q-meta-tf']);
+  });
+
+  it('3) detects negation_asymmetry when affirmative answer contrasts with negated distractors', () => {
+    const unit = buildClean6FormatUnit();
+    unit.questions[0] = {
+      question_id: 'q-neg-asym',
+      difficulty: 45,
+      difficulty_band: 'standard',
+      discrimination: 1.1,
+      type: 'single_choice',
+      concept_tag: 'TO4四面体骨格',
+      prompt_html: '二段階核生成の進行機構として適切なものを選べ。',
+      stimulus: null,
+      payload: {
+        choices: [
+          { id: 'A', text_html: '非晶質前駆体を経由して内部から結晶核が形成される。' },
+          { id: 'B', text_html: '非晶質前駆体を経由せず単一障壁を直接越えて結晶化する。' },
+          { id: 'C', text_html: 'ケイ酸塩オリゴマーは核生成過程には一切関与しない。' },
+          { id: 'D', text_html: '高温高圧条件下では前駆体凝集そのものが起こらない。' },
+        ],
+      },
+      answer: 'A',
+      explanation: {
+        core: '二段階核生成は非晶質前駆体を経由する。',
+        distractor_analysis: 'B〜D はいずれも二段階機構に反する。',
+        takeaway: '中間前駆体の存在が鍵。',
+      },
+      source_page: '11',
+    };
+    unit.source_metrics = computeSourceMetrics(unit.lecture_cards, unit.questions, unit.source_metrics);
+
+    const report = lintUnit(unit);
+    expect(
+      report.issues.some((i) => i.ruleId === 'negation_asymmetry' && i.questionId === 'q-neg-asym'),
+    ).toBe(true);
+  });
+
+  it('4) detects hedge_asymmetry when correct choices hedge while distractors assert strongly', () => {
+    const unit = buildClean6FormatUnit();
+    unit.questions[1] = {
+      question_id: 'q-hedge-asym',
+      difficulty: 46,
+      difficulty_band: 'standard',
+      discrimination: 1.15,
+      type: 'multi_select',
+      concept_tag: '細孔分類',
+      prompt_html: '高シリカゼオライトの性質として正しいものを2つ選べ。',
+      stimulus: null,
+      payload: {
+        select_count: 2,
+        choices: [
+          { id: 'A', text_html: '高シリカ組成では一般に耐熱性および耐水熱性が高くなる。' },
+          { id: 'B', text_html: '疎水性が高まるため有機反応の触媒として用いられることが多い。' },
+          { id: 'C', text_html: 'Si/Al比が高いほど酸量と疎水性を同時に最大化できる。' },
+          { id: 'D', text_html: 'すべての合成条件で常に同一の細孔径が固定的に生成する。' },
+        ],
+      },
+      answer: ['A', 'B'],
+      explanation: {
+        core: '高シリカ化すると耐熱性・耐水熱性・疎水性が高まる。',
+        distractor_analysis: 'C はトレードオフに反し、D は条件依存性に反する。',
+        takeaway: '酸量と疎水性はトレードオフ関係にある。',
+      },
+      source_page: '12',
+    };
+    unit.source_metrics = computeSourceMetrics(unit.lecture_cards, unit.questions, unit.source_metrics);
+
+    const report = lintUnit(unit);
+    expect(
+      report.issues.some((i) => i.ruleId === 'hedge_asymmetry' && i.questionId === 'q-hedge-asym'),
+    ).toBe(true);
+  });
+
+  it('5) detects choice_convergence_bias on both slot-based and sentence-based 3-vs-1 majority voting hacks', () => {
+    const unit = buildClean6FormatUnit();
+    // Sentence-based 3-vs-1 convergence (A holds all three 3/4 majorities: ミセル, 規則配列, 非晶質)
+    unit.questions[0] = {
+      question_id: 'q-conv-sent',
+      difficulty: 42,
+      difficulty_band: 'standard',
+      discrimination: 1.1,
+      type: 'single_choice',
+      concept_tag: '細孔分類',
+      prompt_html: 'メソポーラスシリカの構造特徴として適切なものを選べ。',
+      stimulus: null,
+      payload: {
+        choices: [
+          { id: 'A', text_html: '界面活性剤のミセルを鋳型に規則配列メソ孔を形成し、壁は非晶質シリカからなる。' },
+          { id: 'B', text_html: '界面活性剤のミセルを鋳型に規則配列メソ孔を形成し、壁は結晶性シリカからなる。' },
+          { id: 'C', text_html: '界面活性剤の単分子を鋳型に規則配列メソ孔を形成し、壁は非晶質シリカからなる。' },
+          { id: 'D', text_html: '界面活性剤のミセルを鋳型に不規則メソ孔を形成し、壁は非晶質シリカからなる。' },
+        ],
+      },
+      answer: 'A',
+      explanation: {
+        core: 'ミセル鋳型・規則配列メソ孔・非晶質シリカ壁の3点が特徴である。',
+        distractor_analysis: 'B・C・D はそれぞれ1軸ずつ誤り。',
+        takeaway: '細孔の規則性と壁の非晶質性を区別する。',
+      },
+      source_page: '11',
+    };
+    // Slot-based 3-vs-1 convergence
+    unit.questions.push({
+      question_id: 'q-conv-slot',
+      difficulty: 44,
+      difficulty_band: 'standard',
+      discrimination: 1.1,
+      type: 'single_choice',
+      concept_tag: '細孔分類',
+      prompt_html: '合成条件の正しい組み合わせを選べ。',
+      stimulus: null,
+      payload: {
+        choices: [
+          { id: 'A', text_html: '(1) 高温、(2) 高圧、(3) 鉱化剤あり' },
+          { id: 'B', text_html: '(1) 低温、(2) 高圧、(3) 鉱化剤あり' },
+          { id: 'C', text_html: '(1) 高温、(2) 常圧、(3) 鉱化剤あり' },
+          { id: 'D', text_html: '(1) 高温、(2) 高圧、(3) 鉱化剤なし' },
+        ],
+      },
+      answer: 'A',
+      explanation: {
+        core: '水熱合成では高温・高圧・鉱化剤の3条件を用いる。',
+        distractor_analysis: 'B〜D は1条件ずつ欠けている。',
+        takeaway: '水熱合成の基本条件を押さえる。',
+      },
+      source_page: '12',
+    });
+    unit.source_metrics = computeSourceMetrics(unit.lecture_cards, unit.questions, unit.source_metrics);
+
+    const report = lintUnit(unit);
+    const convIds = report.issues
+      .filter((i) => i.ruleId === 'choice_convergence_bias')
+      .map((i) => i.questionId);
+    expect(convIds).toEqual(['q-conv-sent', 'q-conv-slot']);
+  });
+
+  it('6) detects correct_choice_length_bias at 1.45x + 20-char diff threshold without flagging balanced choices', () => {
+    const unit = buildClean6FormatUnit();
+    // Distractor avg = 30 chars; correct = 54 chars (ratio 1.80 >= 1.45, diff 24 >= 20)
+    unit.questions[0] = {
+      question_id: 'q-len-145',
+      difficulty: 40,
+      difficulty_band: 'standard',
+      discrimination: 1.1,
+      type: 'single_choice',
+      concept_tag: 'TO4四面体骨格',
+      prompt_html: 'OSDA を用いると高シリカゼオライトが得られる理由を選べ。',
+      stimulus: null,
+      payload: {
+        choices: [
+          {
+            id: 'A',
+            text_html:
+              '有機カチオンは嵩高く電荷密度が低いため、細孔内に収容できる正電荷量が抑えられ骨格のAl置換量が少なくなるから。',
+          },
+          { id: 'B', text_html: '焼成時の発熱によって骨格中のAl原子がすべて気化して抜けるから。' },
+          { id: 'C', text_html: 'アルミナ源が原料溶液中で不溶性の塩を作って沈殿し分離されるから。' },
+          { id: 'D', text_html: '細孔内の水分子がシリカ種だけを優先的に溶解して再析出させるから。' },
+        ],
+      },
+      answer: 'A',
+      explanation: {
+        core: 'OSDA は嵩高く低電荷密度であるため、補償する骨格負電荷（Al量）が少なくなる。',
+        distractor_analysis: 'B〜D は反応機構の取り違えである。',
+        takeaway: '対カチオンの嵩高さと電荷密度が Si/Al 比を制約する。',
+      },
+      source_page: '11',
+    };
+    unit.source_metrics = computeSourceMetrics(unit.lecture_cards, unit.questions, unit.source_metrics);
+
+    const report = lintUnit(unit);
+    expect(
+      report.issues.some(
+        (i) => i.ruleId === 'correct_choice_length_bias' && i.questionId === 'q-len-145',
+      ),
+    ).toBe(true);
+  });
+
+  it('7) detects true_false_polarity_bias when 2+ true_false questions are all true or all false', () => {
+    const unitAllFalse = buildClean6FormatUnit();
+    unitAllFalse.questions[2] = {
+      ...unitAllFalse.questions[2]!,
+      question_id: 'q-tf-1',
+      type: 'true_false',
+      payload: {
+        statement_html: '10員環骨格の代表例である MFI は直径 0.74 nm の大細孔を持つ。',
+        correction_html: 'MFI は 0.53-0.56 nm の中細孔であり、0.74 nm の大細孔は 12員環の FAU である。',
+      },
+      answer: false,
+    };
+    unitAllFalse.questions.push({
+      ...unitAllFalse.questions[2]!,
+      question_id: 'q-tf-2',
+      payload: {
+        statement_html: 'LTA は 12員環開口部を持つ大細孔ゼオライトに分類される。',
+        correction_html: 'LTA は 8員環開口部を持つ小細孔ゼオライトである。',
+      },
+      answer: false,
+    });
+    unitAllFalse.source_metrics = computeSourceMetrics(
+      unitAllFalse.lecture_cards,
+      unitAllFalse.questions,
+      unitAllFalse.source_metrics,
+    );
+
+    expect(
+      lintUnit(unitAllFalse).issues.some((i) => i.ruleId === 'true_false_polarity_bias'),
+    ).toBe(true);
+  });
+
+  it('8) detects ordering_linguistic_cue when items expose order via connective/temporal words', () => {
+    const unit = buildClean6FormatUnit();
+    unit.questions[4] = {
+      question_id: 'q-ord-cue',
+      difficulty: 45,
+      difficulty_band: 'standard',
+      discrimination: 1.15,
+      type: 'ordering',
+      concept_tag: 'TO4四面体骨格',
+      prompt_html: '二段階核生成の過程を早い順に並べよ。',
+      stimulus: null,
+      payload: {
+        instruction: '反応の初期から後期へ並べよ',
+        items: [
+          { id: '1', text_html: 'まず塩基性溶液中にオリゴマー種が存在する' },
+          { id: '2', text_html: 'その後、非晶質ヒドロゲル前駆体が凝集する' },
+          { id: '3', text_html: '最終的に10員環ユニットが形成され結晶成長へ至る' },
+        ],
+      },
+      answer: ['1', '2', '3'],
+      explanation: {
+        core: 'オリゴマー→非晶質前駆体→大員環・結晶成長の順に進行する。',
+        distractor_analysis: '段階の前後関係を取り違えないこと。',
+        takeaway: '各段階を独立した観測現象として整理する。',
+      },
+      source_page: '15',
+    };
+    unit.source_metrics = computeSourceMetrics(unit.lecture_cards, unit.questions, unit.source_metrics);
+
+    const report = lintUnit(unit);
+    expect(
+      report.issues.some((i) => i.ruleId === 'ordering_linguistic_cue' && i.questionId === 'q-ord-cue'),
+    ).toBe(true);
+  });
+
+  it('9) detects card_verbatim_overlap on standard+ questions (>=40) while allowing basic definitions (<40)', () => {
+    const unit = buildClean6FormatUnit();
+    unit.lecture_cards[0]!.body_html =
+      '<p>高シリカ組成になるほど疎水性が高まり、炭化水素の変換を含む有機反応の触媒として特に適しているほか、耐熱性および耐水熱性も高くなる。</p>';
+
+    // Standard question (difficulty=45) copying 28+ consecutive chars from card body -> MUST detect
+    unit.questions[0] = {
+      question_id: 'q-verbatim-std',
+      difficulty: 45,
+      difficulty_band: 'standard',
+      discrimination: 1.1,
+      type: 'single_choice',
+      concept_tag: 'TO4四面体骨格',
+      prompt_html: '高シリカゼオライトの触媒応用に関する適切な記述を選べ。',
+      stimulus: null,
+      payload: {
+        choices: [
+          {
+            id: 'A',
+            text_html: '高シリカ組成になるほど疎水性が高まり、炭化水素の変換を含む有機反応の触媒として特に適している。',
+          },
+          {
+            id: 'B',
+            text_html: '低シリカ組成になるほど疎水性が高まり、極性溶媒中のイオン交換反応よりも高温改質に向く。',
+          },
+          {
+            id: 'C',
+            text_html: '中シリカ組成でのみ耐熱性が最大化し、高シリカ領域では水熱条件で急速に骨格が崩壊する。',
+          },
+          {
+            id: 'D',
+            text_html: '高シリカ組成では親水性が支配的となり、水分子の選択的吸着乾燥剤として最も広く使われる。',
+          },
+        ],
+      },
+      answer: 'A',
+      explanation: {
+        core: '高シリカ化により疎水性・耐熱性が高まるため、炭化水素変換触媒に適する。',
+        distractor_analysis: 'B〜D は組成と物性の関係を誤っている。',
+        takeaway: '高Si/Al＝高疎水・高耐熱・有機触媒向け。',
+      },
+      source_page: '11',
+    };
+    unit.source_metrics = computeSourceMetrics(unit.lecture_cards, unit.questions, unit.source_metrics);
+
+    const stdReport = lintUnit(unit);
+    expect(
+      stdReport.issues.some(
+        (i) => i.ruleId === 'card_verbatim_overlap' && i.questionId === 'q-verbatim-std',
+      ),
+    ).toBe(true);
+
+    // Same text at basic level (difficulty=30 < 40) -> NOT flagged as card_verbatim_overlap
+    unit.questions[0]!.difficulty = 30;
+    unit.questions[0]!.difficulty_band = 'basic';
+    unit.source_metrics = computeSourceMetrics(unit.lecture_cards, unit.questions, unit.source_metrics);
+    const basicReport = lintUnit(unit);
+    expect(
+      basicReport.issues.some(
+        (i) => i.ruleId === 'card_verbatim_overlap' && i.questionId === 'q-verbatim-std',
+      ),
+    ).toBe(false);
   });
 });

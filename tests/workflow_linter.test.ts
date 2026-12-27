@@ -48,7 +48,41 @@ afterAll(() => {
 });
 
 function buildCleanBaseUnit(): UnitV3 {
-  return structuredClone(createSampleBookUnits()[0]!);
+  const unit = structuredClone(createSampleBookUnits()[0]!);
+  // Replace legacy short_recall demo item (q07) with a clean auto-gradable single_choice
+  // so buildCleanBaseUnit represents a 100/100 6-format newly authored unit.
+  const q07Idx = unit.questions.findIndex((q) => q.question_id === 'sample-u01-q07');
+  if (q07Idx >= 0) {
+    unit.questions[q07Idx] = {
+      question_id: 'sample-u01-q07',
+      difficulty: 82,
+      difficulty_band: 'advanced',
+      discrimination: 1.3,
+      type: 'single_choice',
+      concept_tag: 'アレニウスの式',
+      prompt_html:
+        '同一温度において触媒添加により活性化エネルギーが $E_{a,1}$ から $E_{a,2}$ へ低下したとき（頻度因子 $A$ は同一とする）、速度定数の比 $k_2 / k_1$ を表す式として正しいものを選べ。',
+      stimulus: null,
+      payload: {
+        choices: [
+          { id: 'A', text_html: '$\\exp\\!\\left(\\frac{E_{a,1} - E_{a,2}}{RT}\\right)$' },
+          { id: 'B', text_html: '$\\exp\\!\\left(\\frac{E_{a,2} - E_{a,1}}{RT}\\right)$' },
+          { id: 'C', text_html: '$\\frac{E_{a,1} - E_{a,2}}{RT}$' },
+          { id: 'D', text_html: '$\\frac{E_{a,1}}{E_{a,2}}$' },
+        ],
+      },
+      answer: 'A',
+      explanation: {
+        core: 'アレニウスの式 $k = A\\exp(-E_a/RT)$ の比をとると $A$ が約分され、$k_2/k_1 = \\exp((E_{a,1}-E_{a,2})/RT)$ となる。',
+        distractor_analysis:
+          'B は指数部の符号が逆であり $k_2 < k_1$ となってしまう。C・D は指数関数を落とした線形誤算である。',
+        takeaway: '速度定数の比は活性化エネルギー差 $\\Delta E_a$ の指数関数 $\\exp(\\Delta E_a/RT)$ で効く。',
+      },
+      source_page: '18',
+    };
+  }
+  unit.source_metrics = computeSourceMetrics(unit.lecture_cards, unit.questions, unit.source_metrics);
+  return unit;
 }
 
 function buildIntentionallyFlawedUnit(): UnitV3 {
@@ -944,14 +978,26 @@ describe('Phase 6.5: scripts/validate_unit.mjs CLI Subprocess Verification', () 
     expect(report.score).toBe(100);
   });
 
-  it('validates new page_ref_format (--fix auto-repair), concept_tag rules, sampleBook 100/100 PASS, and skewed absolute difficulty units via CLI', () => {
-    // 1. All built-in sampleBook units must remain 100/100 PASS under the new linter rules
+  it('validates new page_ref_format (--fix auto-repair), concept_tag rules, disallowed_short_recall CLI block, and skewed absolute difficulty units via CLI', () => {
+    // 1. Built-in sampleBook units have 0 errors and ONLY disallowed_short_recall on legacy showcase items
     for (const sampleUnit of createSampleBookUnits()) {
       const rep = lintUnit(sampleUnit);
       expect(rep.errorCount).toBe(0);
-      expect(rep.warningCount).toBe(0);
-      expect(rep.score).toBe(100);
+      expect(rep.issues.every((i) => i.ruleId === 'disallowed_short_recall')).toBe(true);
     }
+
+    // 1b. CLI blocks units containing short_recall at the 100-point gate
+    const tmpShortDir = createTempDir('studyshelf-cli-sr-');
+    const srFile = path.join(tmpShortDir, 'legacy_sr_unit.json');
+    fs.writeFileSync(srFile, JSON.stringify(createSampleBookUnits()[0]!, null, 2), 'utf8');
+    const srCliRes = runCli([srFile, '--json']);
+    expect(srCliRes.status).not.toBe(0);
+    const srReport = JSON.parse(srCliRes.stdout) as {
+      ok: boolean;
+      issues: Array<{ ruleId: string }>;
+    };
+    expect(srReport.ok).toBe(false);
+    expect(srReport.issues.some((i) => i.ruleId === 'disallowed_short_recall')).toBe(true);
 
     // 2. page_ref_format detection -> CLI --fix auto-repair -> 100/100 PASS
     const tmpDir = createTempDir('studyshelf-cli-newrules-');

@@ -23,6 +23,7 @@ export type LintRuleId =
   | 'concept_tag_proliferation'
   | 'external_reference'
   | 'choice_length_bias'
+  | 'correct_choice_length_bias'
   | 'double_negation'
   | 'explanation_missing'
   | 'unclosed_katex'
@@ -33,7 +34,15 @@ export type LintRuleId =
   | 'missing_stimulus_for_ref'
   | 'absolute_word_tell'
   | 'prompt_answer_leak'
-  | 'quality_audit_incomplete';
+  | 'quality_audit_incomplete'
+  | 'disallowed_short_recall'
+  | 'meta_negation_distractor'
+  | 'negation_asymmetry'
+  | 'hedge_asymmetry'
+  | 'choice_convergence_bias'
+  | 'true_false_polarity_bias'
+  | 'ordering_linguistic_cue'
+  | 'card_verbatim_overlap';
 
 export interface QualityAuditCheckItem {
   key: keyof QualityAuditChecks;
@@ -187,8 +196,497 @@ const STIMULUS_REF_RE =
 const ABSOLUTE_TELL_RE =
   /(?:絶対に(?:ない|起こらない|変わらない|等しい)|いかなる場合も必ず|例外なくすべて|100%必ず)/;
 
+const META_NEGATION_RE =
+  /(?:報告されていない|知られていない|確認されていない|認められていない|見出されていない|観測されていない|解明されている|存在しない|必須であ(?:り|る)|難しい|困難であ(?:り|る)|できない|不可能であ(?:り|る))/;
+
+const DISTRACTOR_NEGATION_CUE_RE =
+  /(?:起こらない|生じない|関与しない|経由せず|経由しない|不要であ(?:り|る)|不要とな(?:り|る)|不要(?:。|$)|形成されず|形成されない|生成せず|生成されない|報告されていない|知られていない|確認されていない|認められていない|見出されていない|観測されていない|存在しない|規則性がなく|規則性がない|交換できない|機能しない|働かない|進行しない|進まない)/;
+
+const EPISTEMIC_HEDGE_RE =
+  /(?:一般に|一般的に|比較的|場合もある|場合がある|ことが多い|ことが多く|傾向がある|傾向にあり|必ずしも|通常は|おおむね|概ね|とは限らない|限らない|しやすい|されやすい)/;
+
+const STRONG_ASSERTIVE_RE =
+  /(?:(?<!必ずしも)必ず|常に|単一の|同時に最大化|すべて(?:同じ|同一|一定|単一|非晶質)|一切|完全に(?:同じ|同一|一致|固定|遮断|消失)|のみに限られる|1対1で対応|例外なく|いかなる場合も)/;
+
+const ORDERING_LINGUISTIC_CUE_RE =
+  /(?:存在する(?:。|$)|へ至る|に至る|最終的に|最初に|まず(?:、|は)?|その後(?:、)?|次に(?:、)?|次いで(?:、)?|最後に(?:、)?|その内部で|その結果(?:、)?)/;
+
+const CONVERGENCE_TOKEN_STOPWORDS = new Set<string>([
+  'ため',
+  'こと',
+  'もの',
+  'など',
+  '以下',
+  '以上',
+  '程度',
+  '場合',
+  '状態',
+  '説明',
+  '記述',
+  '変化',
+  '影響',
+  '関係',
+  '比較',
+  '特徴',
+  '性質',
+  '構造',
+  '材料',
+  '物質',
+  '反応',
+  '方法',
+  '条件',
+  '結果',
+  '理由',
+  '意味',
+  '存在',
+  '必要',
+  '可能',
+  '適切',
+  '一般',
+  'すべて',
+  '同じ',
+  '同一',
+  '異なる',
+  '大きい',
+  '小さい',
+  '高い',
+  '低い',
+  '多い',
+  '少ない',
+  '強い',
+  '弱い',
+  '増加',
+  '減少',
+  '上昇',
+  '低下',
+]);
+
+const CARD_VERBATIM_MIN_LCS = 22;
+
 function normalizeForComparison(html: string): string {
   return stripHtmlToPlainText(html).replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function normalizeForOverlap(html: string): string {
+  return stripHtmlToPlainText(html)
+    .replace(/\\text\{([^}]*)\}/g, '$1')
+    .replace(/\\[a-zA-Z]+/g, '')
+    .replace(/[$^{}\\\s]/g, '')
+    .toLowerCase();
+}
+
+function longestCommonSubstringLength(a: string, b: string): number {
+  if (!a || !b) return 0;
+  // Keep DP buffer sized to the shorter string
+  const [shortStr, longStr] = a.length <= b.length ? [a, b] : [b, a];
+  const m = shortStr.length;
+  const n = longStr.length;
+  let prev = new Uint16Array(m + 1);
+  let curr = new Uint16Array(m + 1);
+  let maxLen = 0;
+
+  for (let i = 1; i <= n; i += 1) {
+    const lc = longStr.charCodeAt(i - 1);
+    curr.fill(0);
+    for (let j = 1; j <= m; j += 1) {
+      if (lc === shortStr.charCodeAt(j - 1)) {
+        const len = prev[j - 1]! + 1;
+        curr[j] = len;
+        if (len > maxLen) maxLen = len;
+      }
+    }
+    const tmp = prev;
+    prev = curr;
+    curr = tmp;
+  }
+  return maxLen;
+}
+
+function splitAttributeSlots(plain: string): string[] {
+  const slots: string[] = [];
+  let buf = '';
+  let parenDepth = 0;
+
+  for (let i = 0; i < plain.length; i += 1) {
+    const ch = plain[i]!;
+    if (ch === '(' || ch === '（' || ch === '[' || ch === '{') {
+      parenDepth += 1;
+      buf += ch;
+      continue;
+    }
+    if (ch === ')' || ch === '）' || ch === ']' || ch === '}') {
+      parenDepth = Math.max(0, parenDepth - 1);
+      buf += ch;
+      continue;
+    }
+    if (parenDepth === 0 && (ch === '、' || ch === '／' || ch === '；' || ch === ';')) {
+      const cleaned = buf.trim();
+      if (cleaned) slots.push(cleaned);
+      buf = '';
+      continue;
+    }
+    buf += ch;
+  }
+  const tail = buf.trim();
+  if (tail) slots.push(tail);
+
+  return slots.map((s) =>
+    s
+      .replace(/^(?:[（(][ァ-ヶア-ン0-9a-zA-Z]+[)）]|[①-⑳]|\d+[.)．、])\s*/, '')
+      .replace(/\s+/g, '')
+      .toLowerCase(),
+  );
+}
+
+function extractConvergenceTokens(html: string): Set<string> {
+  const plain = stripHtmlToPlainText(html)
+    .replace(/\\text\{([^}]*)\}/g, '$1')
+    .replace(/\\[a-zA-Z]+/g, ' ')
+    .replace(/[$^{}\\]/g, ' ');
+  const tokens = new Set<string>();
+  const matches = plain.match(/[ァ-ヶー]{2,}|[一-龥々]{2,}|[a-zA-Z0-9][a-zA-Z0-9_+-]{1,}/g) ?? [];
+  for (const raw of matches) {
+    const tok = raw.toLowerCase();
+    if (tok.length < 2) continue;
+    if (/^\d+$/.test(tok)) continue;
+    if (CONVERGENCE_TOKEN_STOPWORDS.has(tok)) continue;
+    tokens.add(tok);
+  }
+  return tokens;
+}
+
+function checkDisallowedShortRecall(q: QuestionV3): LintIssue | null {
+  if (q.type !== 'short_recall') return null;
+  return {
+    ruleId: 'disallowed_short_recall',
+    severity: 'warning',
+    questionId: q.question_id,
+    field: 'type',
+    message:
+      '新規教材では自己採点記述形式（short_recall）の作成は廃止されています。完全自動採点の6形式（single_choice / multi_select / true_false / cloze_choice / ordering / matching）へ変更してください。',
+    autoFixable: false,
+  };
+}
+
+function checkMetaNegationDistractor(q: QuestionV3): LintIssue | null {
+  if (q.type === 'true_false') {
+    const plain = stripHtmlToPlainText(q.payload.statement_html);
+    const match = plain.match(META_NEGATION_RE);
+    if (match) {
+      return {
+        ruleId: 'meta_negation_distractor',
+        severity: 'warning',
+        questionId: q.question_id,
+        field: 'payload.statement_html',
+        message: `正誤文にテスト勘フラグ語尾・絶対語「${match[0]}」が含まれています。メタ否定や絶対語ではなく、実在する別の条件・数値・機構への具体的なすり替えで設計してください。`,
+        autoFixable: false,
+      };
+    }
+    return null;
+  }
+
+  if (q.type !== 'single_choice' && q.type !== 'multi_select') return null;
+  const correctSet = new Set(q.type === 'single_choice' ? [q.answer] : q.answer);
+  const correctPlains = q.payload.choices
+    .filter((c) => correctSet.has(c.id))
+    .map((c) => stripHtmlToPlainText(c.text_html));
+
+  const hits: string[] = [];
+  for (const ch of q.payload.choices) {
+    if (correctSet.has(ch.id)) continue;
+    const plain = stripHtmlToPlainText(ch.text_html);
+    const match = plain.match(META_NEGATION_RE);
+    if (!match) continue;
+    // Allow "存在しない" only when mirrored symmetrically in a correct choice
+    if (match[0] === '存在しない' && correctPlains.some((cp) => cp.includes('存在しない'))) {
+      continue;
+    }
+    hits.push(`${ch.id}（「${match[0]}」）`);
+  }
+
+  if (hits.length > 0) {
+    return {
+      ruleId: 'meta_negation_distractor',
+      severity: 'warning',
+      questionId: q.question_id,
+      field: 'payload.choices',
+      message: `誤答選択肢に否定反転・悲観語尾・絶対語（${hits.join(', ')}）が含まれており、専門知識なしで消去できてしまいます。`,
+      autoFixable: false,
+    };
+  }
+  return null;
+}
+
+function checkNegationAsymmetry(q: QuestionV3): LintIssue | null {
+  if (q.type !== 'single_choice' && q.type !== 'multi_select') return null;
+  const correctSet = new Set(q.type === 'single_choice' ? [q.answer] : q.answer);
+  const correctChoices = q.payload.choices.filter((c) => correctSet.has(c.id));
+  const distractors = q.payload.choices.filter((c) => !correctSet.has(c.id));
+  if (correctChoices.length === 0 || distractors.length === 0) return null;
+
+  const correctHasNeg = correctChoices.some((c) =>
+    DISTRACTOR_NEGATION_CUE_RE.test(stripHtmlToPlainText(c.text_html)),
+  );
+  if (correctHasNeg) return null;
+
+  const negDistractorIds = distractors
+    .filter((d) => DISTRACTOR_NEGATION_CUE_RE.test(stripHtmlToPlainText(d.text_html)))
+    .map((d) => d.id);
+
+  if (negDistractorIds.length >= 2 || (distractors.length <= 2 && negDistractorIds.length >= 1)) {
+    return {
+      ruleId: 'negation_asymmetry',
+      severity: 'warning',
+      questionId: q.question_id,
+      field: 'payload.choices',
+      message: `正答が肯定文である一方、誤答（${negDistractorIds.join(', ')}）に否定語尾・否定句が偏っています。全選択肢を肯定形の具体的仮説で揃えてください。`,
+      autoFixable: false,
+    };
+  }
+  return null;
+}
+
+function checkHedgeAsymmetry(q: QuestionV3): LintIssue | null {
+  if (q.type !== 'single_choice' && q.type !== 'multi_select') return null;
+  const correctSet = new Set(q.type === 'single_choice' ? [q.answer] : q.answer);
+  const correctChoices = q.payload.choices.filter((c) => correctSet.has(c.id));
+  const distractors = q.payload.choices.filter((c) => !correctSet.has(c.id));
+  if (correctChoices.length === 0 || distractors.length === 0) return null;
+
+  const correctHasHedge = correctChoices.some((c) =>
+    EPISTEMIC_HEDGE_RE.test(stripHtmlToPlainText(c.text_html)),
+  );
+  const distractorHasHedge = distractors.some((d) =>
+    EPISTEMIC_HEDGE_RE.test(stripHtmlToPlainText(d.text_html)),
+  );
+  const correctHasAssertive = correctChoices.some((c) =>
+    STRONG_ASSERTIVE_RE.test(stripHtmlToPlainText(c.text_html)),
+  );
+  const distractorAssertiveIds = distractors
+    .filter((d) => STRONG_ASSERTIVE_RE.test(stripHtmlToPlainText(d.text_html)))
+    .map((d) => d.id);
+
+  const classicHedgeMismatch =
+    correctHasHedge &&
+    !distractorHasHedge &&
+    distractorAssertiveIds.length >= 1 &&
+    !correctHasAssertive;
+  const multiAssertiveSkew = !correctHasAssertive && distractorAssertiveIds.length >= 2;
+
+  if (classicHedgeMismatch || multiAssertiveSkew) {
+    return {
+      ruleId: 'hedge_asymmetry',
+      severity: 'warning',
+      questionId: q.question_id,
+      field: 'payload.choices',
+      message: `正答の留保表現と誤答（${distractorAssertiveIds.join(', ')}）の強い断定語が非対称になっています。全選択肢の断定度・文体を均一に揃えてください。`,
+      autoFixable: false,
+    };
+  }
+  return null;
+}
+
+function checkChoiceConvergenceBias(q: QuestionV3): LintIssue | null {
+  if (q.type !== 'single_choice') return null;
+  const choices = q.payload.choices;
+  if (choices.length !== 4) return null;
+
+  const correctIdx = choices.findIndex((c) => c.id === q.answer);
+  if (correctIdx < 0) return null;
+
+  const plains = choices.map((c) => stripHtmlToPlainText(c.text_html));
+
+  // Path A: Slot-structured multi-attribute 4-choice convergence
+  const slotted = plains.map((p) => splitAttributeSlots(p));
+  const slotCount = slotted[0]!.length;
+  if (slotCount >= 2 && slotted.every((s) => s.length === slotCount)) {
+    const slotFreqs: Array<Map<string, number>> = [];
+    let majority3Slots = 0;
+    let shared2PlusSlots = 0;
+    let correctMatchesAll3Slots = true;
+
+    for (let s = 0; s < slotCount; s += 1) {
+      const freq = new Map<string, number>();
+      for (let i = 0; i < 4; i += 1) {
+        const val = slotted[i]![s]!;
+        freq.set(val, (freq.get(val) ?? 0) + 1);
+      }
+      slotFreqs.push(freq);
+      let maxF = 0;
+      let maxVal = '';
+      for (const [val, cnt] of freq.entries()) {
+        if (cnt > maxF) {
+          maxF = cnt;
+          maxVal = val;
+        }
+      }
+      if (maxF >= 2) shared2PlusSlots += 1;
+      if (maxF === 3) {
+        majority3Slots += 1;
+        if (slotted[correctIdx]![s] !== maxVal) {
+          correctMatchesAll3Slots = false;
+        }
+      }
+    }
+
+    if (majority3Slots >= 1 && shared2PlusSlots >= 2 && correctMatchesAll3Slots) {
+      const voteSums = [0, 1, 2, 3].map((i) =>
+        slotFreqs.reduce((sum, freq, s) => sum + (freq.get(slotted[i]![s]!) ?? 0), 0),
+      );
+      const correctSum = voteSums[correctIdx]!;
+      const maxDistractorSum = Math.max(...voteSums.filter((_, i) => i !== correctIdx));
+      if (correctSum > maxDistractorSum) {
+        return {
+          ruleId: 'choice_convergence_bias',
+          severity: 'warning',
+          questionId: q.question_id,
+          field: 'payload.choices',
+          message:
+            '4択の各属性で多数派（3/4出現）を集めると正答が単独最高一致となる「3対1多数決収束（Convergence Bias）」が検出されました。2×2対称マトリクスまたは独立した4仮説で再設計してください。',
+          autoFixable: false,
+        };
+      }
+    }
+  }
+
+  // Path B: Sentence-level content-token 3-vs-1 subset convergence
+  const tokenSets = choices.map((c) => extractConvergenceTokens(c.text_html));
+  const tokenDocIndices = new Map<string, number[]>();
+  tokenSets.forEach((set, idx) => {
+    for (const tok of set) {
+      const list = tokenDocIndices.get(tok) ?? [];
+      list.push(idx);
+      tokenDocIndices.set(tok, list);
+    }
+  });
+
+  const excludedAxisCounts = [0, 0, 0, 0];
+  for (const indices of tokenDocIndices.values()) {
+    if (indices.length !== 3) continue;
+    for (let i = 0; i < 4; i += 1) {
+      if (!indices.includes(i)) {
+        excludedAxisCounts[i] = (excludedAxisCounts[i] ?? 0) + 1;
+        break;
+      }
+    }
+  }
+
+  const allDistractorsDeviate = [0, 1, 2, 3].every(
+    (i) => i === correctIdx || (excludedAxisCounts[i] ?? 0) >= 1,
+  );
+  if (excludedAxisCounts[correctIdx] === 0 && allDistractorsDeviate) {
+    return {
+      ruleId: 'choice_convergence_bias',
+      severity: 'warning',
+      questionId: q.question_id,
+      field: 'payload.choices',
+      message:
+        '4択の主要語句で多数派（3/4出現）を集めると正答が単独最高一致となる「3対1多数決収束（Convergence Bias）」が検出されました。2×2対称マトリクスまたは独立した4仮説で再設計してください。',
+      autoFixable: false,
+    };
+  }
+
+  return null;
+}
+
+function checkCorrectChoiceLengthBias(q: QuestionV3): LintIssue | null {
+  if (q.type !== 'single_choice') return null;
+  const choices = q.payload.choices;
+  if (choices.length < 3) return null;
+
+  const correctChoice = choices.find((c) => c.id === q.answer);
+  if (!correctChoice) return null;
+
+  const correctLen = stripHtmlToPlainText(correctChoice.text_html).length;
+  const distractorLens = choices
+    .filter((c) => c.id !== q.answer)
+    .map((c) => stripHtmlToPlainText(c.text_html).length);
+  if (distractorLens.length === 0) return null;
+
+  const avgDistractor = distractorLens.reduce((a, b) => a + b, 0) / distractorLens.length;
+  if (avgDistractor > 0 && correctLen >= avgDistractor * 1.45 && correctLen - avgDistractor >= 20) {
+    return {
+      ruleId: 'correct_choice_length_bias',
+      severity: 'warning',
+      questionId: q.question_id,
+      field: 'payload.choices',
+      message: `正答選択肢の文字数（${correctLen}字）が誤答平均（${Math.round(avgDistractor)}字）の1.45倍以上かつ20文字以上の差があり、文量差で正答を推測できてしまいます。`,
+      autoFixable: false,
+    };
+  }
+
+  return null;
+}
+
+function checkOrderingLinguisticCue(q: QuestionV3): LintIssue | null {
+  if (q.type !== 'ordering') return null;
+  const hits: string[] = [];
+  for (const item of q.payload.items) {
+    const plain = stripHtmlToPlainText(item.text_html);
+    const match = plain.match(ORDERING_LINGUISTIC_CUE_RE);
+    if (match) {
+      hits.push(`${item.id}（「${match[0]}」）`);
+    }
+  }
+  if (hits.length > 0) {
+    return {
+      ruleId: 'ordering_linguistic_cue',
+      severity: 'warning',
+      questionId: q.question_id,
+      field: 'payload.items',
+      message: `並べ替え項目に順序を暴露する接続・時系列語（${hits.join(', ')}）が含まれています。各項目を独立した観測イベント・現象表現へ書き換えてください。`,
+      autoFixable: false,
+    };
+  }
+  return null;
+}
+
+function checkCardVerbatimOverlap(
+  q: QuestionV3,
+  normalizedCardBodies: ReadonlyArray<{ cardId: string; norm: string }>,
+): LintIssue | null {
+  if (q.difficulty < 40 || normalizedCardBodies.length === 0) return null;
+
+  const answerHtmls: string[] = [];
+  if (q.type === 'single_choice') {
+    const correct = q.payload.choices.find((c) => c.id === q.answer);
+    if (correct) answerHtmls.push(correct.text_html);
+  } else if (q.type === 'multi_select') {
+    const correctSet = new Set(q.answer);
+    for (const c of q.payload.choices) {
+      if (correctSet.has(c.id)) answerHtmls.push(c.text_html);
+    }
+  } else if (q.type === 'true_false' && q.answer === true) {
+    answerHtmls.push(q.payload.statement_html);
+  }
+
+  let bestLen = 0;
+  let bestCardId = '';
+
+  for (const html of answerHtmls) {
+    const normAns = normalizeForOverlap(html);
+    if (normAns.length < CARD_VERBATIM_MIN_LCS) continue;
+    for (const card of normalizedCardBodies) {
+      if (card.norm.length < CARD_VERBATIM_MIN_LCS) continue;
+      const lcs = longestCommonSubstringLength(normAns, card.norm);
+      if (lcs > bestLen) {
+        bestLen = lcs;
+        bestCardId = card.cardId;
+      }
+    }
+  }
+
+  if (bestLen >= CARD_VERBATIM_MIN_LCS) {
+    return {
+      ruleId: 'card_verbatim_overlap',
+      severity: 'warning',
+      questionId: q.question_id,
+      field: 'payload',
+      message: `標準以上（Lv.${q.difficulty}）の問題の正答文が講義カード ${bestCardId} の本文と連続 ${bestLen} 文字一致しており、丸写し照合で解けてしまいます。表現を言い換えるか条件適用・比較へ切り口を変えてください。`,
+      autoFixable: false,
+    };
+  }
+  return null;
 }
 
 function checkChoiceDuplicates(q: QuestionV3): LintIssue[] {
@@ -666,8 +1164,16 @@ export function lintUnit(unit: UnitV3): LintReport {
 
   // 2. Check questions
   const conceptTagCounts = new Map<string, number>();
+  const normalizedCardBodies = unit.lecture_cards.map((card) => ({
+    cardId: card.card_id,
+    norm: normalizeForOverlap(card.body_html),
+  }));
+  const trueFalseQuestions: Array<{ id: string; answer: boolean }> = [];
 
   for (const q of unit.questions) {
+    if (q.type === 'true_false') {
+      trueFalseQuestions.push({ id: q.question_id, answer: q.answer });
+    }
     if (seenQuestionIds.has(q.question_id)) {
       issues.push({
         ruleId: 'duplicate_question_id',
@@ -786,15 +1292,48 @@ export function lintUnit(unit: UnitV3): LintReport {
       }
     }
 
-    // 2e. Choice length bias, duplicate choice text, absolute word tell, prompt answer leak
+    // 2e. Choice length bias, duplicate choice text, absolute word tell, prompt answer leak,
+    //     and anti-bad-question test-wiseness gates
+    const shortRecallIssue = checkDisallowedShortRecall(q);
+    if (shortRecallIssue) {
+      issues.push(shortRecallIssue);
+    }
     const biasIssue = checkChoiceLengthBias(q);
     if (biasIssue) {
       issues.push(biasIssue);
+    }
+    const correctLenBiasIssue = checkCorrectChoiceLengthBias(q);
+    if (correctLenBiasIssue) {
+      issues.push(correctLenBiasIssue);
     }
     issues.push(...checkChoiceDuplicates(q));
     const absTellIssue = checkAbsoluteWordTell(q);
     if (absTellIssue) {
       issues.push(absTellIssue);
+    }
+    const metaNegIssue = checkMetaNegationDistractor(q);
+    if (metaNegIssue) {
+      issues.push(metaNegIssue);
+    }
+    const negAsymIssue = checkNegationAsymmetry(q);
+    if (negAsymIssue) {
+      issues.push(negAsymIssue);
+    }
+    const hedgeAsymIssue = checkHedgeAsymmetry(q);
+    if (hedgeAsymIssue) {
+      issues.push(hedgeAsymIssue);
+    }
+    const convergenceIssue = checkChoiceConvergenceBias(q);
+    if (convergenceIssue) {
+      issues.push(convergenceIssue);
+    }
+    const orderingCueIssue = checkOrderingLinguisticCue(q);
+    if (orderingCueIssue) {
+      issues.push(orderingCueIssue);
+    }
+    const verbatimIssue = checkCardVerbatimOverlap(q, normalizedCardBodies);
+    if (verbatimIssue) {
+      issues.push(verbatimIssue);
     }
     const leakIssue = checkPromptAnswerLeak(q);
     if (leakIssue) {
@@ -883,6 +1422,21 @@ export function lintUnit(unit: UnitV3): LintReport {
 
     // 2h. Answer integrity
     issues.push(...checkAnswerIntegrity(q));
+  }
+
+  // 2h-2. Unit-level true_false polarity balance check (2+ true_false must mix true & false)
+  if (trueFalseQuestions.length >= 2) {
+    const trueCount = trueFalseQuestions.filter((tf) => tf.answer).length;
+    const falseCount = trueFalseQuestions.length - trueCount;
+    if (trueCount === 0 || falseCount === 0) {
+      issues.push({
+        ruleId: 'true_false_polarity_bias',
+        severity: 'warning',
+        field: 'questions.true_false',
+        message: `単元内の正誤問題（true_false）${trueFalseQuestions.length}問がすべて ${trueCount === 0 ? 'false（誤）' : 'true（正）'} に偏っています。true と false を必ず分散させてください。`,
+        autoFixable: false,
+      });
+    }
   }
 
   // 2i. Unit-level concept_tag proliferation check (1単元 2〜5種類・原則1タグ2問以上)

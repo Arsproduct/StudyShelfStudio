@@ -447,13 +447,13 @@ describe('sampleBook.ts — Schema, Linter (0 errors/0 warnings), and Dexie Init
       // Schema strict check
       expect(() => UnitV3Schema.parse(unit)).not.toThrow();
 
-      // Linter strict check: 0 errors, 0 warnings, 0 infos, 100/100 score!
+      // Linter strict check: 0 errors, 0 infos, and ONLY disallowed_short_recall on built-in legacy compatibility showcase items
       const report = lintUnit(unit);
-      expect(report.issues).toEqual([]);
+      const nonLegacyIssues = report.issues.filter((i) => i.ruleId !== 'disallowed_short_recall');
+      expect(nonLegacyIssues).toEqual([]);
       expect(report.errorCount).toBe(0);
-      expect(report.warningCount).toBe(0);
       expect(report.infoCount).toBe(0);
-      expect(report.score).toBe(100);
+      expect(report.issues.some((i) => i.ruleId === 'disallowed_short_recall')).toBe(true);
 
       for (const card of unit.lecture_cards) {
         if (card.body_html.includes('<mark>')) hasClozeMark = true;

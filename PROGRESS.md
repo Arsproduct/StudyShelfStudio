@@ -117,6 +117,20 @@
     - `npm run test:e2e:qa`: **5/5 PASS・4解像度（360×800 / 390×844 / 412×915 / 1280×800）× 148チェック × 16機械ゲート（`すぐに再復習`0・マルチテーマ選択・8/9検索境界・分析→復習連動＆自動`すべて`切替・既存全ゲート含む）全0違反**＋実PNG（`360px` / `1280px` ライト＆ダーク）目視合格
     - `npm run test:e2e:journey`: **1/1 PASS（42.6s・不正解ボタン1行確認・分析→復習連動・9テーマ検索表示/6テーマ非表示・オフラインPWA・SHA-256復元・学習記録リセット・0エラー）**
 
+### 第11部：v3.4.1 出題形式6形式統一・悪問根絶リンター9ルール強化・実測式テスト勘攻撃査読（Phase 20）
+- [x] **Phase 20（v3.4.1 教材制作プロトコル＆機械検品ゲート恒久強化）**:
+  - **改修1（出題形式6形式統一・後方互換維持）**: `.agent/skills/create-studyshelf-unit/SKILL.md` で `short_recall` の新規作成を廃止し、完全自動採点可能な全6形式（`single_choice` / `multi_select` / `true_false` / `cloze_choice` / `ordering` / `matching`）へ統一（アプリ本体の `schema.ts` / `QuizScreen.tsx` / `quizEvaluation.ts` は既存データ互換を維持）。`true_false` は維持しつつ、絶対語・メタ否定による誤文を禁止し具体的すり替え＋2問以上での `true`/`false` 分散を義務化。
+  - **改修2（作問憲法・悪問パターン絶対禁止9項目明文化）**: 否定反転・悲観語尾・絶対語禁止、ヘッジ非対称禁止、3対1多数決収束（Convergence Bias）禁止、問題文/付属図表自滅ネタバレ禁止、1文内自己矛盾・選択肢間矛盾・単元内クロスネタバレ禁止、対照ペア実質2択化・常識即死・正答最長バイアス禁止、`ordering`/`matching`/`cloze_choice` の接続・語句直結ハック禁止、講義丸写し禁止＆`micro_check` 切り口分離・品質監査、化学的前提条件明記＆同一 `book_id` 内 `book.structure_type` 統一を `SKILL.md` に明記。
+  - **改修3（機械検品リンター9ルール追加：`src/domain/questionLinter.ts` / `scripts/validate_unit.mjs` / `src/workflow/repairPrompt.ts`）**: `disallowed_short_recall`、`meta_negation_distractor`（`電荷を持たない`/`Alを含まない` 等の正当な化学性質は誤検知除外）、`negation_asymmetry`、`hedge_asymmetry`、`choice_convergence_bias`、`correct_choice_length_bias`（1.45倍＋20字差）、`true_false_polarity_bias`、`ordering_linguistic_cue`、`card_verbatim_overlap`（Lv.40+ 連続22文字以上一致）を実装し、`tests/domain.test.ts`・`tests/workflow_linter.test.ts`・`tests/storage_sync.test.ts` に検知あり＋誤検知なしテストを網羅追加。
+  - **改修4（Stage 3 実測式・敵対的当て推量攻撃プロトコル）**: `SKILL.md` の Stage 3 を **Phase A-1（元ページ・正答・解説なしの知識ゼロテスト勘攻撃）→ Phase A-2（元ページ参照の完全ブラインド解答＋化学的前提・難易度・`structure_type` 一貫性監査）→ Phase B（リライト後の再攻撃＋全JSON開封照合）** へアップグレード。
+  - **既存2単元への読み取り専用診断実測（`validate_unit.mjs`）**:
+    - `output_units/zeolite_basics_app_ch00.json`: **Score 75/100（5警告）** — `meta_negation_distractor`×2（q02, q04）, `hedge_asymmetry`（q06）, `card_verbatim_overlap`（q06）, `disallowed_short_recall`（q12）を検出（q08 `電荷を持たない` 誤検知0件）。
+    - `output_units/zeolite_basics_app_ch01_01.json`: **Score 40/100（12警告）** — `meta_negation_distractor`×4（q01, q07, q08, q12）, `choice_convergence_bias`×2（q05, q06）, `negation_asymmetry`（q08）, `ordering_linguistic_cue`（q10）, `card_verbatim_overlap`×2（q11, q12）, `disallowed_short_recall`（q13）, `true_false_polarity_bias` を検出。
+  - **最終検証実測ログ（v3.4.1）**:
+    - `npm run typecheck`: **0エラー・0警告**
+    - `npm run test`: **86/86 全合格（6ファイル・3.59s・0エラー・0警告）**
+    - `npm run build`: **0エラー・0警告（3.75s・PWA precache 71 entries・2462.78 KiB）**
+
 ---
 
 ## 5層品質ゲート実測ログ
@@ -240,5 +254,5 @@
 ---
 
 ## 中断メモ / 最終完了ステータス
-- **現在の状態**: **v3.4 引き算UI恒久憲法・解説シート不正解ボタン1行化・復習マルチテーマ弱点順シート・分析→復習シームレス連動まで全品質ゲート（`typecheck` / `test` 76/76 / `build` / `test:e2e:qa` 148チェック0違反＋実PNG目視 / `test:e2e:journey` 1/1 PASS）全合格完了**。
+- **現在の状態**: **v3.4.1 出題形式6形式統一・悪問根絶リンター9ルール強化・実測式テスト勘攻撃 Stage 3 プロトコルまで全品質ゲート（`typecheck` / `test` 86/86 / `build` 0警告）全合格完了**。
 - **標準教材制作フロー**: `incoming_units/` に資料配置 → 使い方ガイド第1章の定型プロンプト（既定：問題数「おまかせ」）で Antigravity に 3段階制作＆独立ブラインド査読を実行（`output_units/` に保存）→ PC 版アプリ「教材を追加」から取り込み → 設定「同期・データ」で「今すぐ同期」。

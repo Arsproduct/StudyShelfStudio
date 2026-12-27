@@ -607,6 +607,7 @@ export interface AppSettings {
   ttsAutoAdvance: boolean;
   streakFreezes: number; // 0..2
   lastExportedAt: number | null;
+  progressResetAt?: number | null;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -622,6 +623,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   ttsAutoAdvance: true,
   streakFreezes: 0,
   lastExportedAt: null,
+  progressResetAt: null,
 };
 
 // ============================================================================

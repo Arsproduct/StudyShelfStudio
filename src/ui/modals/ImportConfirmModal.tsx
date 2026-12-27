@@ -583,9 +583,9 @@ export function ImportConfirmModal({
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
                     <div className="rounded-xl bg-surface border border-border py-2 px-2">
-                      <div className="text-[10px] text-ink-muted">書籍</div>
+                      <div className="text-[10px] text-ink-muted">教材</div>
                       <div className="text-base font-extrabold text-ink tabular-nums">
-                        {detected.bookCount}冊
+                        {detected.bookCount}件
                       </div>
                     </div>
                     <div className="rounded-xl bg-surface border border-border py-2 px-2">
@@ -642,7 +642,7 @@ export function ImportConfirmModal({
                     >
                       <div className="text-xs font-bold">既存データへ追加・統合</div>
                       <div className="text-[11px] opacity-85 mt-0.5">
-                        現在の書籍を残したままバックアップ内容を追加
+                        現在の教材を残したままバックアップ内容を追加
                       </div>
                     </button>
                   </div>
@@ -762,8 +762,8 @@ export function ImportConfirmModal({
                 ) : existingMatch?.book ? (
                   <div className="rounded-xl border border-brand/25 bg-brand-soft/60 px-3.5 py-2.5 flex items-center gap-2 text-xs text-brand">
                     <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>
-                      既存の書籍「<strong>{existingMatch.book.title}</strong>」へ新しい単元として追加されます。
+                    <span className="prose-justify">
+                      既存の教材「<strong>{existingMatch.book.title}</strong>」へ新しい単元として追加されます。
                     </span>
                   </div>
                 ) : null}

@@ -41,6 +41,7 @@ import {
   buildAssessmentCourses,
   createInitialBookScore,
   evaluateBookRank,
+  formatCleanQuizSubtitle,
   formatQuizHeaderTitle,
   getTierIndex,
   recordPracticeAnswer,
@@ -1189,6 +1190,24 @@ describe('Step A: pageRef, buildAssessmentCourses, formatQuizHeaderTitle, ghost 
     expect(formatQuizHeaderTitle('反応速度論', '反応速度論')).toBe('反応速度論');
     expect(formatQuizHeaderTitle('', '今日の復習')).toBe('今日の復習');
     expect(formatQuizHeaderTitle('反応速度論', '')).toBe('反応速度論');
+  });
+
+  it('strips redundant mode prefixes in formatCleanQuizSubtitle so QuizScreen header never truncates', () => {
+    expect(formatCleanQuizSubtitle('弱点集中演習', '弱点集中: Si/Al比と物性')).toBe(
+      'Si/Al比と物性',
+    );
+    expect(formatCleanQuizSubtitle('弱点集中演習', '弱点集中：活性化エネルギー')).toBe(
+      '活性化エネルギー',
+    );
+    expect(
+      formatCleanQuizSubtitle('弱点集中演習', '弱点集中', '化学反応速度論と平衡の基礎'),
+    ).toBe('化学反応速度論と平衡の基礎');
+    expect(
+      formatCleanQuizSubtitle('実力判定テスト', '実力判定（10問）', '化学反応速度論と平衡の基礎'),
+    ).toBe('実力判定（10問）');
+    expect(formatCleanQuizSubtitle('単元演習', '反応速度式と活性化エネルギー')).toBe(
+      '反応速度式と活性化エネルギー',
+    );
   });
 
   it('filters out ghost review cards belonging to soft-deleted books or units', () => {

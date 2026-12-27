@@ -120,12 +120,26 @@ body {
   white-space: nowrap;
 }
 
+/* Justified prose styling for multi-line Japanese body text (never use on 1-line headings/buttons/centered empty states) */
+.prose-justify {
+  text-align: justify;
+  text-justify: inter-ideograph;
+  line-break: strict;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
 /* MathText rendered editorial HTML styling */
 .math-content {
   overflow-wrap: break-word;
   word-break: normal;
   line-break: strict;
   line-height: 1.72;
+}
+
+.math-content:not(.inline) {
+  text-align: justify;
+  text-justify: inter-ideograph;
 }
 
 .math-content p {

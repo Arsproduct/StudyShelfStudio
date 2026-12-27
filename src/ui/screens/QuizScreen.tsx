@@ -52,7 +52,7 @@ import {
 } from '../../domain/fsrs';
 import {
   createInitialBookScore,
-  formatQuizHeaderTitle,
+  formatCleanQuizSubtitle,
   irtProbability,
   selectNextCatQuestion,
   type AssessmentItemResult,
@@ -106,7 +106,7 @@ interface ResolvedQuestionEntry {
   question: QuestionV3;
   bookId: string;
   unitId: string;
-  bookShortTitle: string;
+  bookTitle: string;
   unitTitle: string;
 }
 
@@ -271,7 +271,7 @@ export function QuizScreen({
               question: q,
               bookId: u.bookId,
               unitId: u.unitId,
-              bookShortTitle: b.shortTitle,
+              bookTitle: b.title,
               unitTitle: u.data.unit.title,
             };
             entryByQuestionId.set(q.question_id, resolved);
@@ -297,12 +297,12 @@ export function QuizScreen({
           const targetUnit = activeUnits.find((u) => u.unitId === unitId);
           if (targetUnit) {
             const b = activeBooks.get(targetUnit.bookId);
-            headerTitle = title ?? b?.shortTitle ?? targetUnit.data.unit.title;
+            headerTitle = title ?? targetUnit.data.unit.title;
             queue = targetUnit.data.questions.map((q) => ({
               question: q,
               bookId: targetUnit.bookId,
               unitId: targetUnit.unitId,
-              bookShortTitle: b?.shortTitle ?? targetUnit.data.book.short_title,
+              bookTitle: b?.title ?? targetUnit.data.book.title,
               unitTitle: targetUnit.data.unit.title,
             }));
             effectiveTarget = queue.length;
@@ -310,14 +310,14 @@ export function QuizScreen({
         } else if (mode === 'assessment' && bookId) {
           modeLabel = '実力判定テスト';
           const b = activeBooks.get(bookId);
-          headerTitle = title ?? (b ? `${b.shortTitle} 実力判定` : '実力判定テスト');
+          headerTitle = b?.title ?? title ?? '実力判定テスト';
           const bookUnits = activeUnits.filter((u) => u.bookId === bookId);
           catPool = bookUnits.flatMap((u) =>
             u.data.questions.map((q) => ({
               question: q,
               bookId: u.bookId,
               unitId: u.unitId,
-              bookShortTitle: b?.shortTitle ?? u.data.book.short_title,
+              bookTitle: b?.title ?? u.data.book.title,
               unitTitle: u.data.unit.title,
             })),
           );
@@ -355,7 +355,7 @@ export function QuizScreen({
           }
           effectiveTarget = queue.length;
           if (!title) {
-            headerTitle = mode === 'review' ? '今日の復習' : `弱点集中: ${conceptTag ?? '演習'}`;
+            headerTitle = mode === 'review' ? '今日の復習' : (conceptTag ?? '演習');
           }
         }
 
@@ -1635,7 +1635,11 @@ export function QuizScreen({
                 {boot.modeLabel}
               </div>
               <h1 className="text-sm font-bold text-ink truncate min-w-0">
-                {formatQuizHeaderTitle(currentEntry.bookShortTitle, boot.headerTitle)}
+                {formatCleanQuizSubtitle(
+                  boot.modeLabel,
+                  boot.headerTitle,
+                  currentEntry.unitTitle,
+                )}
               </h1>
             </div>
           </div>
@@ -1970,7 +1974,7 @@ export function QuizScreen({
             >
               <div className="space-y-1.5">
                 <h2 className="text-base font-bold text-ink">演習を中断しますか？</h2>
-                <p className="text-xs sm:text-sm text-ink-muted leading-relaxed text-pretty">
+                <p className="text-xs sm:text-sm text-ink-muted leading-relaxed prose-justify">
                   {answeredItems.length > 0
                     ? `解答済みの ${answeredItems.length}問の記録は保存されています。`
                     : '現在の演習を終了して前の画面に戻ります。'}

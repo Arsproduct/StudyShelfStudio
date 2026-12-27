@@ -73,7 +73,6 @@ interface ConceptWeaknessItem {
 
 interface BookAnalyticsItem {
   bookId: string;
-  shortTitle: string;
   title: string;
   themeColor: string;
   score: number;
@@ -371,7 +370,6 @@ export function AnalyticsScreen() {
 
       return {
         bookId: book.bookId,
-        shortTitle: book.shortTitle,
         title: book.title,
         themeColor: book.themeColor,
         score: scoreRec?.score ?? 0,
@@ -440,26 +438,13 @@ export function AnalyticsScreen() {
 
   return (
     <div className="px-4 pt-4 pb-nav-safe sm:px-6 sm:pt-6 max-w-5xl mx-auto space-y-4 sm:space-y-5">
-      {/* Header */}
-      <header className="flex items-center justify-between gap-3">
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink">
+      {/* Header (Unified across top-level tabs; Guide lives in tool shortcuts below) */}
+      <header className="min-h-[44px] flex items-center justify-between gap-3">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink leading-tight">
           分析・ツール
         </h1>
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="md:hidden">
-            <SyncStatusBadge compact />
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              playTapSound();
-              openGuide('faq');
-            }}
-            aria-label="使い方ガイドを開く"
-            className="min-w-[44px] min-h-[44px] rounded-xl border border-border bg-surface hover:bg-elevated flex items-center justify-center text-ink-muted hover:text-brand transition-colors"
-          >
-            <HelpCircle className="h-5 w-5" aria-hidden="true" />
-          </button>
+        <div className="md:hidden shrink-0">
+          <SyncStatusBadge compact />
         </div>
       </header>
 
@@ -560,9 +545,8 @@ export function AnalyticsScreen() {
           <div className="text-lg sm:text-xl font-extrabold text-ink tabular-nums">
             {analytics.streakInfo.currentStreak}日
           </div>
-          <div className="text-[11px] font-semibold text-ink-muted inline-flex items-center gap-1 tabular-nums">
-            <Snowflake className="h-3 w-3 text-sky-500" aria-hidden="true" />
-            <span>フリーズ {analytics.streakInfo.freezesAvailable}/2</span>
+          <div className="text-[11px] font-semibold text-ink-muted tabular-nums">
+            最長 {analytics.streakInfo.longestStreak}日
           </div>
         </div>
 
@@ -695,7 +679,7 @@ export function AnalyticsScreen() {
                 {activeCell.freezeUsed && (
                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300 text-[10px] font-bold">
                     <Snowflake className="h-3 w-3" aria-hidden="true" />
-                    フリーズ保護
+                    継続保護
                   </span>
                 )}
               </div>
@@ -733,20 +717,20 @@ export function AnalyticsScreen() {
 
           {analytics.books.length > 1 && (
             <select
-              aria-label="弱点チャートの書籍絞り込み"
+              aria-label="弱点チャートの教材絞り込み"
               value={weaknessBookFilter}
               onChange={(e) => {
                 setWeaknessBookFilter(e.target.value);
                 setShowAllThemes(false);
               }}
-              className="min-h-[44px] max-w-[132px] px-2.5 rounded-xl bg-elevated border border-border text-xs font-semibold text-ink focus:outline-none focus:border-brand shrink-0"
+              className="min-h-[44px] max-w-[156px] px-2.5 rounded-xl bg-elevated border border-border text-xs font-semibold text-ink focus:outline-none focus:border-brand shrink-0"
             >
               <option value="all" className="bg-surface text-ink">
-                全書籍
+                すべての教材
               </option>
               {analytics.books.map((b) => (
                 <option key={b.bookId} value={b.bookId} className="bg-surface text-ink">
-                  {b.shortTitle}
+                  {b.title}
                 </option>
               ))}
             </select>
@@ -932,18 +916,18 @@ export function AnalyticsScreen() {
         )}
       </section>
 
-      {/* Book-Level Performance & Weakness Chart */}
+      {/* Material-Level Performance & Weakness Chart */}
       <section className="card-editorial rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex items-center gap-2">
           <BookOpen className="h-4 w-4 text-brand shrink-0" aria-hidden="true" />
           <h2 className="text-sm sm:text-base font-bold text-ink">
-            書籍ごとの学習状況
+            教材ごとの学習状況
           </h2>
         </div>
 
         {analytics.bookAnalytics.length === 0 ? (
           <p className="text-xs text-ink-muted py-4 text-center">
-            登録されている書籍がありません。
+            登録されている教材がありません。
           </p>
         ) : (
           <div className="space-y-3">
@@ -958,22 +942,22 @@ export function AnalyticsScreen() {
                   key={book.bookId}
                   className="rounded-xl bg-elevated/70 border border-border p-3.5 space-y-3"
                 >
-                  <div className="flex items-start justify-between gap-2 flex-wrap">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => {
                         playTapSound();
                         openBook(book.bookId);
                       }}
-                      className="min-w-0 min-h-[44px] -my-1.5 py-1 text-left group flex items-center gap-2"
+                      className="min-w-0 flex-1 min-h-[44px] -my-1.5 py-1 text-left group flex items-center gap-2"
                     >
                       <span
-                        className="h-3 w-3 rounded-full shrink-0"
+                        className="h-2.5 w-2.5 rounded-full shrink-0"
                         style={{ backgroundColor: book.themeColor }}
                         aria-hidden="true"
                       />
-                      <span className="text-sm font-bold text-ink group-hover:text-brand transition-colors truncate">
-                        {book.shortTitle}
+                      <span className="text-sm font-bold text-ink group-hover:text-brand transition-colors line-clamp-2 leading-snug flex-1 min-w-0">
+                        {book.title}
                       </span>
                       <ArrowRight
                         className="h-3.5 w-3.5 text-ink-subtle group-hover:text-brand shrink-0"
@@ -981,8 +965,8 @@ export function AnalyticsScreen() {
                       />
                     </button>
 
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-extrabold text-ink tabular-nums">
+                    <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pl-4.5 sm:pl-0">
+                      <span className="text-xs font-extrabold text-ink tabular-nums whitespace-nowrap">
                         {book.score} pt
                       </span>
                       <TierBadge tier={book.tier} size="sm" />
@@ -1020,7 +1004,7 @@ export function AnalyticsScreen() {
                         playTapSound();
                         hapticTap();
                         startWeaknessQuiz(
-                          '弱点集中',
+                          book.title,
                           book.weakestQuestionIds,
                           book.bookId,
                         );

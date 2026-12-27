@@ -15,7 +15,6 @@ import {
   Crown,
   Edit3,
   Gauge,
-  HelpCircle,
   Play,
   Sparkles,
   Target,
@@ -192,7 +191,6 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
   const startUnitQuiz = useAppStore((s) => s.startUnitQuiz);
   const startAssessmentQuiz = useAppStore((s) => s.startAssessmentQuiz);
   const setEditingQuestion = useAppStore((s) => s.setEditingQuestion);
-  const openGuide = useAppStore((s) => s.openGuide);
   const [selectedCatCount, setSelectedCatCount] = useState<number>(10);
   const [chapterCollapseOverrides, setChapterCollapseOverrides] = useState<
     ReadonlyMap<string, boolean>
@@ -309,7 +307,7 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
   if (!liveData.found || !derived) {
     return (
       <div className="p-6 max-w-xl mx-auto text-center space-y-4">
-        <h1 className="text-lg font-bold text-ink">書籍が見つかりませんでした</h1>
+        <h1 className="text-lg font-bold text-ink">教材が見つかりませんでした</h1>
         <button
           type="button"
           onClick={goBack}
@@ -333,7 +331,7 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
 
   return (
     <div className="pb-nav-safe">
-      {/* Sticky Compact Editorial Header */}
+      {/* Sticky Compact Editorial Header (Unified geometry, full book.title) */}
       <header className="sticky top-0 z-20 bg-bg/90 backdrop-blur-md border-b border-border">
         <div className="max-w-5xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -346,29 +344,16 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
               <ArrowLeft className="h-5 w-5" aria-hidden="true" />
             </button>
             <span
-              className="h-3 w-3 rounded-full shrink-0"
+              className="h-2.5 w-2.5 rounded-full shrink-0"
               style={{ backgroundColor: book.themeColor }}
               aria-hidden="true"
             />
             <span className="text-sm sm:text-base font-bold text-ink truncate min-w-0">
-              {book.shortTitle}
+              {book.title}
             </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <TierBadge tier={rankEval.currentTier} size="sm" />
-            <button
-              type="button"
-              onClick={() => {
-                playTapSound();
-                openGuide('study');
-              }}
-              aria-label="使い方ガイドを開く"
-              className="min-w-[44px] min-h-[44px] rounded-xl border border-border bg-surface hover:bg-elevated flex items-center justify-center text-ink-muted hover:text-brand transition-colors"
-            >
-              <HelpCircle className="h-5 w-5" aria-hidden="true" />
-            </button>
-          </div>
+          <TierBadge tier={rankEval.currentTier} size="sm" className="shrink-0" />
         </div>
       </header>
 
@@ -397,7 +382,7 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
               </div>
 
               <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0 pt-1 sm:pt-0">
-                <TierBadge tier={rankEval.currentTier} size="lg" showJapanese />
+                <TierBadge tier={rankEval.currentTier} size="lg" />
                 <div className="flex items-baseline gap-1">
                   <span className="text-3xl font-extrabold text-ink tracking-tight tabular-nums">
                     {bookScore.score}
@@ -494,11 +479,11 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                   受験 {bookScore.assessmentCount}回
                 </span>
               </div>
-              <p className="text-xs text-ink-muted mt-1 leading-relaxed text-pretty">
+              <p className="text-xs text-ink-muted mt-1 leading-relaxed prose-justify">
                 解答に合わせて難易度を調整し、0〜1000点で実力を測定します。
               </p>
               {assessmentPlan.isSmallPool && (
-                <p className="text-[11px] text-ink-subtle mt-1 text-pretty">
+                <p className="text-[11px] text-ink-subtle mt-1 prose-justify">
                   10問以上でより精密に測定できます。
                 </p>
               )}
@@ -637,12 +622,12 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                         </button>
                       )}
 
-                      {/* Vertical Connected Roadmap Nodes */}
+                      {/* Vertical Connected Roadmap Nodes (Compact on mobile so 360px buttons never truncate) */}
                       {!isCollapsed && (
-                        <div className="relative pl-4 sm:pl-5 space-y-3">
-                          {/* Vertical Rail Line */}
+                        <div className="relative pl-0 sm:pl-4 space-y-3">
+                          {/* Vertical Rail Line (sm+) */}
                           <div
-                            className="absolute left-[26px] sm:left-[30px] top-6 bottom-6 w-0.5 bg-border"
+                            className="hidden sm:block absolute left-[29px] top-6 bottom-6 w-0.5 bg-border"
                             aria-hidden="true"
                           />
 
@@ -660,11 +645,11 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                             return (
                               <div
                                 key={unitRec.unitId}
-                                className="relative flex items-start gap-3 sm:gap-4"
+                                className="relative flex items-start gap-0 sm:gap-3.5"
                               >
-                                {/* Timeline Stage Node */}
+                                {/* Timeline Stage Node (Desktop/Tablet) */}
                                 <div
-                                  className={`relative z-10 mt-4 h-7 w-7 rounded-full border-2 flex items-center justify-center shrink-0 text-xs font-bold tabular-nums ${badgeMeta.nodeClass}`}
+                                  className={`hidden sm:flex relative z-10 mt-4 h-7 w-7 rounded-full border-2 items-center justify-center shrink-0 text-xs font-bold tabular-nums ${badgeMeta.nodeClass}`}
                                   aria-hidden="true"
                                 >
                                   {mastery.stage === 'mastered' ? (
@@ -677,7 +662,7 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                                 </div>
 
                                 {/* Unit Card */}
-                                <article className="flex-1 min-w-0 card-editorial rounded-2xl p-4 space-y-3">
+                                <article className="flex-1 min-w-0 card-editorial rounded-2xl p-3.5 sm:p-4 space-y-3">
                                   <div className="flex items-start justify-between gap-2">
                                     <div className="min-w-0 space-y-1">
                                       <div className="flex items-center gap-2 flex-wrap">
@@ -703,7 +688,7 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                                         {u.unit.title}
                                       </h3>
                                       {u.unit.subtitle && (
-                                        <div className="text-xs text-ink-muted leading-relaxed text-pretty">
+                                        <div className="text-xs text-ink-muted leading-relaxed prose-justify">
                                           <MathText html={u.unit.subtitle} inline />
                                         </div>
                                       )}
@@ -743,8 +728,8 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                                     </div>
                                   </div>
 
-                                  {/* Lecture & Quiz Action Buttons (44px+ touch targets, bounded width on desktop) */}
-                                  <div className="grid grid-cols-2 gap-2.5 pt-0.5 sm:max-w-md">
+                                  {/* Lecture & Quiz Action Buttons (Zero ellipsis even at 360px) */}
+                                  <div className="grid grid-cols-2 gap-2 pt-0.5 sm:max-w-md">
                                     <button
                                       type="button"
                                       disabled={cardCount === 0}
@@ -753,7 +738,7 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                                         hapticTap();
                                         openLecture(book.bookId, unitRec.unitId);
                                       }}
-                                      className={`min-h-[44px] px-3 rounded-xl border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 ${
+                                      className={`min-h-[44px] px-2 sm:px-3 rounded-xl border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 whitespace-nowrap ${
                                         mastery.lectureCompleted
                                           ? 'bg-success-soft/70 border-success/30 text-success hover:bg-success-soft'
                                           : 'bg-elevated border-border text-ink hover:border-brand/50'
@@ -764,8 +749,8 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                                       ) : (
                                         <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
                                       )}
-                                      <span className="truncate tabular-nums">
-                                        講義（{cardCount}枚）
+                                      <span className="tabular-nums whitespace-nowrap">
+                                        講義 ({cardCount}枚)
                                       </span>
                                     </button>
 
@@ -781,11 +766,11 @@ export function BookDetailScreen({ bookId }: BookDetailScreenProps) {
                                           u.unit.title,
                                         );
                                       }}
-                                      className="min-h-[44px] px-3 rounded-xl bg-brand hover:bg-brand-hover text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors disabled:opacity-40"
+                                      className="min-h-[44px] px-2 sm:px-3 rounded-xl bg-brand hover:bg-brand-hover text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors disabled:opacity-40 whitespace-nowrap"
                                     >
                                       <Play className="h-4 w-4 shrink-0 fill-current" aria-hidden="true" />
-                                      <span className="truncate tabular-nums">
-                                        演習（{qCount}問）
+                                      <span className="tabular-nums whitespace-nowrap">
+                                        演習 ({qCount}問)
                                       </span>
                                     </button>
                                   </div>

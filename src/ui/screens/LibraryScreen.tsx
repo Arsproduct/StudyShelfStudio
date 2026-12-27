@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   Clock,
   Crown,
-  HelpCircle,
   Plus,
   Sparkles,
 } from 'lucide-react';
@@ -39,7 +38,6 @@ function formatLastStudied(ts: number | null): string {
 export function LibraryScreen() {
   const openBook = useAppStore((s) => s.openBook);
   const openWorkflow = useAppStore((s) => s.openWorkflow);
-  const openGuide = useAppStore((s) => s.openGuide);
   const pushToast = useAppStore((s) => s.pushToast);
   const [sortMode, setSortMode] = useState<LibrarySortMode>('recent');
   const [seedingSample, setSeedingSample] = useState(false);
@@ -179,42 +177,29 @@ export function LibraryScreen() {
 
   return (
     <div className="px-4 pt-4 pb-nav-safe sm:px-6 sm:pt-6 max-w-5xl mx-auto space-y-5">
-      {/* Header */}
-      <header className="flex items-center justify-between gap-3">
+      {/* Header (Unified across top-level tabs) */}
+      <header className="min-h-[44px] flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink leading-tight">
             本棚
           </h1>
           <p className="text-xs text-ink-muted mt-0.5 tabular-nums whitespace-nowrap">
-            {items.length}冊 · 全{totalAllQuestions}問
+            {items.length}件 · 全{totalAllQuestions}問
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              playTapSound();
-              openGuide('materials');
-            }}
-            aria-label="使い方ガイドを開く"
-            className="min-w-[44px] min-h-[44px] rounded-xl border border-border bg-surface hover:bg-elevated flex items-center justify-center text-ink-muted hover:text-brand transition-colors"
-          >
-            <HelpCircle className="h-5 w-5" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              playTapSound();
-              hapticTap();
-              openWorkflow('import');
-            }}
-            className="shrink-0 min-h-[44px] px-4 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>教材を追加</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            playTapSound();
+            hapticTap();
+            openWorkflow('import');
+          }}
+          className="shrink-0 min-h-[44px] px-4 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors"
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          <span>教材を追加</span>
+        </button>
       </header>
 
       {/* Sort Selector (shown when multiple books exist) */}
@@ -273,23 +258,14 @@ export function LibraryScreen() {
               />
 
               <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
-                {/* Top Meta Row */}
+                {/* Top Title & Tier Row (Unified to book.title only) */}
                 <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-bold text-white max-w-[180px] truncate"
-                      style={{ backgroundColor: item.book.themeColor }}
-                    >
-                      {item.book.shortTitle}
-                    </span>
-
-                    <TierBadge tier={item.tier} size="sm" />
+                  <div className="flex items-start justify-between gap-2.5">
+                    <h2 className="text-base sm:text-lg font-bold text-ink leading-snug line-clamp-2 min-w-0 flex-1">
+                      {item.book.title}
+                    </h2>
+                    <TierBadge tier={item.tier} size="sm" className="shrink-0 mt-0.5" />
                   </div>
-
-                  {/* Book Title */}
-                  <h2 className="text-base sm:text-lg font-bold text-ink leading-snug line-clamp-2 min-w-0">
-                    {item.book.title}
-                  </h2>
 
                   {/* Score + Coverage Readout */}
                   <div className="flex items-baseline justify-between gap-2 pt-1">

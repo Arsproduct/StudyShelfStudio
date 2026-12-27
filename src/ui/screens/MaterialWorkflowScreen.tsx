@@ -11,7 +11,6 @@ import {
   CheckCircle2,
   Clipboard,
   FileJson2,
-  HelpCircle,
   ShieldCheck,
   Sparkles,
   Upload,
@@ -118,7 +117,7 @@ export function MaterialWorkflowScreen() {
           name: f.name,
           content,
           status: 'pending',
-          previewTitle: `${extracted.unit.book.short_title} / ${extracted.unit.unit.title}`,
+          previewTitle: `${extracted.unit.book.title} / ${extracted.unit.unit.title}`,
           lintScore: report.score,
           auditVerified: audit.passedAll5 && audit.isIndependentBlind,
         });
@@ -170,41 +169,22 @@ export function MaterialWorkflowScreen() {
 
   return (
     <div className="px-4 pt-4 pb-nav-safe sm:px-6 sm:pt-6 max-w-3xl mx-auto space-y-5">
-      {/* Header */}
-      <header className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={() => {
-              playTapSound();
-              goBack();
-            }}
-            aria-label="前の画面に戻る"
-            className="min-w-[44px] min-h-[44px] -ml-1.5 rounded-xl flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface transition-colors shrink-0"
-          >
-            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-ink truncate">
-              教材を追加
-            </h1>
-            <p className="text-[11px] text-ink-muted truncate">
-              ファイル・貼り付けから本棚へ取り込み
-            </p>
-          </div>
-        </div>
-
+      {/* Header (Unified sub-screen header) */}
+      <header className="min-h-[44px] flex items-center gap-2">
         <button
           type="button"
           onClick={() => {
             playTapSound();
-            openGuide('materials');
+            goBack();
           }}
-          aria-label="使い方ガイドを開く"
-          className="min-w-[44px] min-h-[44px] rounded-xl border border-border bg-surface hover:bg-elevated flex items-center justify-center text-ink-muted hover:text-brand transition-colors shrink-0"
+          aria-label="前の画面に戻る"
+          className="min-w-[44px] min-h-[44px] -ml-1.5 rounded-xl flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface transition-colors shrink-0"
         >
-          <HelpCircle className="h-5 w-5" aria-hidden="true" />
+          <ArrowLeft className="h-5 w-5" aria-hidden="true" />
         </button>
+        <h1 className="text-lg sm:text-xl font-bold tracking-tight text-ink truncate">
+          教材を追加
+        </h1>
       </header>
 
       {/* Primary Section 1: File Import & Drag-and-Drop */}
@@ -217,7 +197,7 @@ export function MaterialWorkflowScreen() {
           <h2 className="text-sm sm:text-base font-bold text-ink text-balance">
             ファイルから読み込む
           </h2>
-          <p className="text-xs text-ink-muted leading-relaxed text-pretty">
+          <p className="text-xs text-ink-muted leading-relaxed prose-justify">
             教材の JSON ファイルやバックアップファイルを読み込みます。複数まとめて選ぶこともできます。
           </p>
         </div>
@@ -375,7 +355,7 @@ export function MaterialWorkflowScreen() {
             <h2 className="text-sm sm:text-base font-bold text-ink text-balance">
               テキストを貼り付けて取り込む
             </h2>
-            <p className="text-xs text-ink-muted mt-0.5 leading-relaxed text-pretty">
+            <p className="text-xs text-ink-muted mt-0.5 leading-relaxed prose-justify">
               コピーした教材データをそのまま貼り付けられます。旧版データも自動で変換します。
             </p>
           </div>

@@ -33,6 +33,7 @@ import {
   Plus,
   QrCode,
   RefreshCw,
+  RotateCcw,
   Save,
   ShieldCheck,
   Sliders,
@@ -44,6 +45,7 @@ import {
   Volume2,
   VolumeX,
   Wifi,
+  X,
 } from 'lucide-react';
 import {
   createLocalSnapshot,
@@ -56,6 +58,7 @@ import {
 } from '../../storage/db';
 import {
   getOrCreateDeviceId,
+  resetLearningProgress,
   softDeleteBook,
   updateAppSettings,
   updateBookMetadata,
@@ -110,6 +113,7 @@ const SNAPSHOT_REASON_LABELS: Record<SnapshotReason, string> = {
   manual: '手動で保存',
   pre_import: '取り込み前の自動退避',
   pre_restore: '復元前の自動退避',
+  pre_reset: 'リセット前の自動退避',
 };
 
 const TTS_RATES = [0.8, 1.0, 1.25, 1.5, 1.75] as const;
@@ -260,10 +264,14 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
   // Book management state
   const [editingBookId, setEditingBookId] = useState<string | null>(null);
   const [editBookTitle, setEditBookTitle] = useState('');
-  const [editBookShortTitle, setEditBookShortTitle] = useState('');
   const [editBookColor, setEditBookColor] = useState('#1D4ED8');
   const [confirmDeleteBookId, setConfirmDeleteBookId] = useState<string | null>(null);
   const [refreshingCache, setRefreshingCache] = useState(false);
+
+  // Progress-only reset 2-step confirmation modal state
+  const [resetDialogOpen, setResetDialogOpen] = useState(false);
+  const [resetChecked, setResetChecked] = useState(false);
+  const [isResettingProgress, setIsResettingProgress] = useState(false);
 
   const handleCheckLatestVersion = async () => {
     if (refreshingCache) return;
@@ -441,7 +449,7 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
       playCorrectSound();
       hapticSuccess();
       pushToast(
-        `同期が完了しました（${res.booksMerged}冊・${res.unitsMerged}単元を確認 / 更新${res.booksPushed}件）`,
+        `同期が完了しました（${res.booksMerged}件・${res.unitsMerged}単元を確認 / 更新${res.booksPushed}件）`,
         'success',
       );
     } catch (err) {
@@ -593,12 +601,62 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
     }
   };
 
+  // --- Progress-Only Reset Handler (Preserves Books, Units, Sync & App Settings) ---
+  const handleConfirmResetProgress = async () => {
+    if (!resetChecked || isResettingProgress) return;
+    setIsResettingProgress(true);
+    playTapSound();
+    hapticTap();
+
+    try {
+      const res = await resetLearningProgress({ createPreResetSnapshot: true });
+      setResetDialogOpen(false);
+      setResetChecked(false);
+
+      // Reflect reset marker immediately to cloud if configured & online
+      const token = getStoredSyncToken();
+      const cloudReady = syncConfig.provider !== 'none' && Boolean(token);
+      if (cloudReady && (typeof navigator === 'undefined' || navigator.onLine)) {
+        try {
+          await syncNow();
+          playCorrectSound();
+          hapticSuccess();
+          pushToast(
+            `学習記録をリセットし、クラウドへ反映しました（教材${res.preservedBookCount}件と同期設定は保持）`,
+            'success',
+          );
+        } catch {
+          scheduleAutoSync();
+          playCorrectSound();
+          pushToast(
+            `学習記録をリセットしました（教材${res.preservedBookCount}件と同期設定は保持・次回同期で反映）`,
+            'success',
+          );
+        }
+      } else {
+        if (cloudReady) scheduleAutoSync();
+        playCorrectSound();
+        hapticSuccess();
+        pushToast(
+          `学習記録をリセットしました（教材${res.preservedBookCount}件と設定は保持）`,
+          'success',
+        );
+      }
+    } catch (err) {
+      pushToast(
+        err instanceof Error ? err.message : '学習記録のリセットに失敗しました',
+        'danger',
+      );
+    } finally {
+      setIsResettingProgress(false);
+    }
+  };
+
   // --- Book Management Handlers ---
   const startEditBook = (book: BookRecord) => {
     playTapSound();
     setEditingBookId(book.bookId);
     setEditBookTitle(book.title);
-    setEditBookShortTitle(book.shortTitle);
     setEditBookColor(book.themeColor);
     setConfirmDeleteBookId(null);
   };
@@ -609,7 +667,6 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
     try {
       await updateBookMetadata(editingBookId, {
         title: editBookTitle,
-        shortTitle: editBookShortTitle,
         themeColor: editBookColor,
       });
       scheduleAutoSync();
@@ -642,41 +699,22 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
 
   return (
     <div className="px-4 pt-4 pb-nav-safe sm:px-6 sm:pt-6 max-w-3xl mx-auto space-y-5">
-      {/* Header */}
-      <header className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={() => {
-              playTapSound();
-              goBack();
-            }}
-            aria-label="前の画面に戻る"
-            className="min-w-[44px] min-h-[44px] -ml-1.5 rounded-xl flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface transition-colors shrink-0"
-          >
-            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-ink truncate">
-              設定
-            </h1>
-            <p className="text-[11px] text-ink-muted truncate">
-              学習環境・同期・バックアップ・教材管理
-            </p>
-          </div>
-        </div>
-
+      {/* Header (Unified sub-screen header) */}
+      <header className="min-h-[44px] flex items-center gap-2">
         <button
           type="button"
           onClick={() => {
             playTapSound();
-            openGuide(guideChapterForTab);
+            goBack();
           }}
-          aria-label="使い方ガイドを開く"
-          className="min-w-[44px] min-h-[44px] rounded-xl border border-border bg-surface hover:bg-elevated flex items-center justify-center text-ink-muted hover:text-brand transition-colors shrink-0"
+          aria-label="前の画面に戻る"
+          className="min-w-[44px] min-h-[44px] -ml-1.5 rounded-xl flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface transition-colors shrink-0"
         >
-          <HelpCircle className="h-5 w-5" aria-hidden="true" />
+          <ArrowLeft className="h-5 w-5" aria-hidden="true" />
         </button>
+        <h1 className="text-lg sm:text-xl font-bold tracking-tight text-ink truncate">
+          設定
+        </h1>
       </header>
 
       {/* 7-Day Backup Reminder Banner */}
@@ -1266,7 +1304,7 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
                 <h2 className="text-sm sm:text-base font-bold text-ink">
                   スマホ ⇄ PC 同期設定の引き継ぎ
                 </h2>
-                <p className="text-xs text-ink-muted mt-0.5 leading-relaxed">
+                <p className="text-xs text-ink-muted mt-0.5 leading-relaxed prose-justify">
                   長いトークンを手打ちせず、合言葉で暗号化した引き継ぎコード／QRコードで別端末へ安全にコピーできます（PC→スマホ・スマホ→PC どちらでも利用可能）。
                 </p>
               </div>
@@ -1499,7 +1537,7 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
                             </span>
                           </div>
                           <div className="text-[11px] text-ink-muted tabular-nums">
-                            {snap.summary.bookCount}冊 · {snap.summary.unitCount}単元 · 復習
+                            {snap.summary.bookCount}件 · {snap.summary.unitCount}単元 · 復習
                             {snap.summary.reviewCardCount}問 · 記録{snap.summary.studyLogCount}件
                           </div>
                         </div>
@@ -1619,6 +1657,34 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
               )}
             </div>
           </section>
+
+          {/* Card 2.4: Learning Progress Only Reset (Preserves Books & Sync Settings) */}
+          <section className="card-editorial rounded-2xl p-4 sm:p-5 space-y-3 border-danger/25">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <h2 className="text-sm sm:text-base font-bold text-ink flex items-center gap-2">
+                  <RotateCcw className="h-4 w-4 text-danger shrink-0" aria-hidden="true" />
+                  <span>学習記録のリセット</span>
+                </h2>
+                <p className="text-xs text-ink-muted leading-relaxed prose-justify">
+                  登録済みの教材データとクラウド同期・アプリ設定は保持したまま、解答履歴・復習予定・講義完了・継続日数・教材スコアのみ初期状態に戻します。
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playTapSound();
+                  setResetChecked(false);
+                  setResetDialogOpen(true);
+                }}
+                className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl border border-danger/40 bg-danger-soft hover:bg-danger hover:text-white text-danger text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors shrink-0 whitespace-nowrap"
+              >
+                <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>学習記録のみリセット</span>
+              </button>
+            </div>
+          </section>
         </div>
       )}
 
@@ -1632,7 +1698,7 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
               <BookOpen className="h-5 w-5 text-brand shrink-0 mt-0.5" aria-hidden="true" />
               <div className="min-w-0">
                 <h2 className="text-sm sm:text-base font-bold text-ink">
-                  登録中の教材（{books.length}冊）
+                  登録中の教材（{books.length}件）
                 </h2>
                 <p className="text-xs text-ink-muted mt-0.5 text-pretty">
                   教材の編集や削除を行えます
@@ -1670,26 +1736,15 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
                       key={book.bookId}
                       className="rounded-xl border border-brand/50 bg-elevated p-3.5 space-y-3"
                     >
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <label className="space-y-1">
-                          <span className="text-[11px] font-bold text-ink">教材タイトル</span>
-                          <input
-                            type="text"
-                            value={editBookTitle}
-                            onChange={(e) => setEditBookTitle(e.target.value)}
-                            className="w-full min-h-[44px] px-3 rounded-lg border border-border bg-surface text-xs text-ink"
-                          />
-                        </label>
-                        <label className="space-y-1">
-                          <span className="text-[11px] font-bold text-ink">略称</span>
-                          <input
-                            type="text"
-                            value={editBookShortTitle}
-                            onChange={(e) => setEditBookShortTitle(e.target.value)}
-                            className="w-full min-h-[44px] px-3 rounded-lg border border-border bg-surface text-xs text-ink"
-                          />
-                        </label>
-                      </div>
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-bold text-ink">教材タイトル</span>
+                        <input
+                          type="text"
+                          value={editBookTitle}
+                          onChange={(e) => setEditBookTitle(e.target.value)}
+                          className="w-full min-h-[44px] px-3 rounded-lg border border-border bg-surface text-xs text-ink"
+                        />
+                      </label>
                       <div className="flex items-center gap-2 flex-wrap">
                         {BOOK_COLOR_PRESETS.map((hex) => (
                           <button
@@ -1750,7 +1805,7 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
                           {book.title}
                         </div>
                         <div className="text-[11px] text-ink-muted tabular-nums mt-0.5 whitespace-nowrap">
-                          {book.shortTitle} · {unitCount}単元
+                          {unitCount}単元
                         </div>
                       </div>
                     </div>
@@ -1808,35 +1863,139 @@ export function SettingsScreen({ initialTab = 'learning' }: SettingsScreenProps)
         </section>
       )}
 
-      {/* App Version & Safe Cache Update Bar (Always accessible at bottom of Settings) */}
+      {/* App Version, Guide Link & Safe Cache Update Bar */}
       <section
         aria-label="アプリバージョンと更新"
-        className="card-editorial rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        className="card-editorial rounded-2xl p-4 space-y-3"
       >
-        <div className="min-w-0 space-y-0.5">
-          <div className="text-xs font-bold text-ink tabular-nums">
-            アプリバージョン: <span className="text-brand">{APP_VERSION_LABEL}</span>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0 space-y-0.5">
+            <div className="text-xs font-bold text-ink tabular-nums">
+              アプリバージョン: <span className="text-brand">{APP_VERSION_LABEL}</span>
+            </div>
+            <p className="text-[11px] text-ink-muted leading-snug prose-justify">
+              学習データと同期設定を保ったまま、画面のキャッシュのみ更新します。
+            </p>
           </div>
-          <p className="text-[11px] text-ink-muted leading-snug text-pretty">
-            学習データと同期設定を保ったまま、画面のキャッシュのみ更新します。
-          </p>
+
+          <button
+            type="button"
+            disabled={refreshingCache}
+            onClick={() => void handleCheckLatestVersion()}
+            className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl border border-border bg-elevated hover:border-brand/50 text-ink hover:text-brand text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 shrink-0 whitespace-nowrap"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 shrink-0 ${refreshingCache ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            <span>
+              {refreshingCache ? '更新を確認中...' : '最新バージョンを確認・再読み込み'}
+            </span>
+          </button>
         </div>
 
-        <button
-          type="button"
-          disabled={refreshingCache}
-          onClick={() => void handleCheckLatestVersion()}
-          className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl border border-border bg-elevated hover:border-brand/50 text-ink hover:text-brand text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 shrink-0 whitespace-nowrap"
-        >
-          <RefreshCw
-            className={`h-3.5 w-3.5 shrink-0 ${refreshingCache ? 'animate-spin' : ''}`}
-            aria-hidden="true"
-          />
-          <span>
-            {refreshingCache ? '更新を確認中...' : '最新バージョンを確認・再読み込み'}
-          </span>
-        </button>
+        <div className="pt-2.5 border-t border-border/80 flex items-center justify-between gap-2">
+          <span className="text-xs text-ink-muted">使い方に迷ったとき</span>
+          <button
+            type="button"
+            onClick={() => {
+              playTapSound();
+              openGuide(guideChapterForTab);
+            }}
+            className="min-h-[44px] px-3 rounded-xl text-xs font-bold text-brand hover:bg-brand-soft inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+          >
+            <HelpCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>使い方ガイドを開く</span>
+          </button>
+        </div>
       </section>
+
+      {/* Safe 2-Step Progress-Only Reset Confirmation Dialog */}
+      {resetDialogOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="学習記録リセットの確認"
+          onClick={() => {
+            if (!isResettingProgress) setResetDialogOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-surface border border-border shadow-2xl p-5 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2 text-danger">
+                <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
+                <h2 className="text-base font-bold text-ink">
+                  学習記録のみリセットしますか？
+                </h2>
+              </div>
+              <button
+                type="button"
+                disabled={isResettingProgress}
+                onClick={() => setResetDialogOpen(false)}
+                aria-label="確認ダイアログを閉じる"
+                className="min-w-[44px] min-h-[44px] -mt-2 -mr-2 rounded-xl flex items-center justify-center text-ink-muted hover:text-ink hover:bg-elevated"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              <div className="rounded-xl border border-danger/30 bg-danger-soft/70 p-3 space-y-1">
+                <div className="font-bold text-danger">初期化されるデータ</div>
+                <p className="text-ink leading-relaxed prose-justify">
+                  解答履歴、復習スケジュール、講義完了状態、日別学習記録、継続日数、実力判定履歴、教材スコア、累計XP
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-success/30 bg-success-soft/70 p-3 space-y-1">
+                <div className="font-bold text-success">そのまま残るデータ</div>
+                <p className="text-ink leading-relaxed prose-justify">
+                  登録済みの教材・単元・講義・問題データ（{books.length}件）、クラウド同期設定（アクセストークン・リポジトリ情報）、外観や音量などのアプリ設定
+                </p>
+              </div>
+
+              <p className="text-[11px] text-ink-muted leading-relaxed prose-justify">
+                リセット前の状態は端末内の自動保存履歴へ退避され、クラウド同期を実行しても古い記録は復活しません。
+              </p>
+            </div>
+
+            <label className="flex items-start gap-2.5 rounded-xl border border-border bg-elevated p-3 min-h-[48px] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={resetChecked}
+                onChange={(e) => setResetChecked(e.target.checked)}
+                className="h-4.5 w-4.5 mt-0.5 accent-danger shrink-0"
+              />
+              <span className="text-xs font-semibold text-ink leading-snug prose-justify">
+                教材と同期設定を残し、学習記録のみ初期状態に戻すことを確認しました
+              </span>
+            </label>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={isResettingProgress}
+                onClick={() => setResetDialogOpen(false)}
+                className="min-h-[44px] px-3 rounded-xl border border-border bg-elevated text-ink text-xs sm:text-sm font-semibold"
+              >
+                キャンセル
+              </button>
+              <button
+                type="button"
+                disabled={!resetChecked || isResettingProgress}
+                onClick={() => void handleConfirmResetProgress()}
+                className="min-h-[44px] px-3 rounded-xl bg-danger hover:opacity-95 disabled:opacity-40 text-white text-xs sm:text-sm font-bold"
+              >
+                {isResettingProgress ? 'リセット中...' : 'リセットを実行する'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Shared Backup Restore Confirmation Modal */}
       <ImportConfirmModal

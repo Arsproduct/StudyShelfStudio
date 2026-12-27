@@ -300,7 +300,7 @@ export const useAppStore = create<AppUIState>((set, get) => ({
       bookId,
       conceptTag,
       questionIds,
-      title: `弱点集中: ${conceptTag}`,
+      title: conceptTag,
     });
   },
 

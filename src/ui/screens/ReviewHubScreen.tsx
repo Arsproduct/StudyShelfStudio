@@ -1,6 +1,6 @@
 // Review Hub Screen: FSRS v5 Review Hub
 // - Strict 3-state empty handling (0 books / unattempted / all caught up)
-// - Queue order: 思い出しやすい順 (rehab) vs 忘れかけ優先 (lowest_retention) + 10/20 cap
+// - Queue order: 易しい順 (rehab) vs 期限順 (lowest_retention) + 10/20 cap
 // - Horizontal scroll rail quick filters on mobile (no 2+2+1 wrap), book-linked Theme dropdown
 // - Slim cards (<= 210px) with 2 direct actions ([解く] + […] menu), initial 10 cards
 
@@ -16,8 +16,6 @@ import {
   EyeOff,
   Filter,
   Flame,
-  HeartHandshake,
-  HelpCircle,
   MoreHorizontal,
   Play,
   Plus,
@@ -25,7 +23,6 @@ import {
   ShieldCheck,
   Sparkles,
   Tag,
-  TrendingDown,
 } from 'lucide-react';
 import { db } from '../../storage/db';
 import {
@@ -59,7 +56,7 @@ type QuickFilterId = 'due' | 'recent_miss' | 'high_diff' | 'excluded' | 'all';
 interface EnrichedReviewEntry {
   question: QuestionV3;
   bookId: string;
-  bookShortTitle: string;
+  bookTitle: string;
   bookThemeColor: string;
   unitId: string;
   unitTitle: string;
@@ -154,7 +151,6 @@ export function ReviewHubScreen() {
   const setEditingQuestion = useAppStore((s) => s.setEditingQuestion);
   const selectTab = useAppStore((s) => s.selectTab);
   const openWorkflow = useAppStore((s) => s.openWorkflow);
-  const openGuide = useAppStore((s) => s.openGuide);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [quickFilter, setQuickFilter] = useState<QuickFilterId>('due');
@@ -241,7 +237,7 @@ export function ReviewHubScreen() {
         allEntries.push({
           question: q,
           bookId: book.bookId,
-          bookShortTitle: book.shortTitle,
+          bookTitle: book.title,
           bookThemeColor: book.themeColor,
           unitId: u.unitId,
           unitTitle: u.data.unit.title,
@@ -287,8 +283,6 @@ export function ReviewHubScreen() {
       bookId: selectedBookId !== 'all' ? selectedBookId : undefined,
     });
     const sessionQueue = allDueQueued.slice(0, settings.reviewSessionLimit);
-    const rehabBucketCount = allDueQueued.filter((item) => item.priorityBucket === 1).length;
-    const deeplyOverdueCount = allDueQueued.filter((item) => item.priorityBucket === 3).length;
 
     const queueOrderMap = new Map(
       allDueQueued.map((item, idx) => [item.card.questionId, idx]),
@@ -351,8 +345,6 @@ export function ReviewHubScreen() {
       settings,
       allDueQueued,
       sessionQueue,
-      rehabBucketCount,
-      deeplyOverdueCount,
       counts,
       filtered,
       conceptTagOptions,
@@ -385,8 +377,6 @@ export function ReviewHubScreen() {
     settings,
     allDueQueued,
     sessionQueue,
-    rehabBucketCount,
-    deeplyOverdueCount,
     counts,
     filtered,
     conceptTagOptions,
@@ -489,26 +479,13 @@ export function ReviewHubScreen() {
 
   return (
     <div className="px-4 pt-4 pb-nav-safe sm:px-6 sm:pt-6 max-w-5xl mx-auto space-y-4 sm:space-y-5">
-      {/* Header */}
-      <header className="flex items-center justify-between gap-3">
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink">
+      {/* Header (Unified across top-level tabs) */}
+      <header className="min-h-[44px] flex items-center justify-between gap-3">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink leading-tight">
           復習
         </h1>
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="md:hidden">
-            <SyncStatusBadge compact />
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              playTapSound();
-              openGuide('study');
-            }}
-            aria-label="使い方ガイドを開く"
-            className="min-w-[44px] min-h-[44px] rounded-xl border border-border bg-surface hover:bg-elevated flex items-center justify-center text-ink-muted hover:text-brand transition-colors"
-          >
-            <HelpCircle className="h-5 w-5" aria-hidden="true" />
-          </button>
+        <div className="md:hidden shrink-0">
+          <SyncStatusBadge compact />
         </div>
       </header>
 
@@ -617,67 +594,46 @@ export function ReviewHubScreen() {
               </button>
             </div>
 
-            {/* Queue Order & Session Size Controls */}
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-3 border-t border-border">
-              <div className="md:col-span-8 space-y-1.5">
-                <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-ink-muted">
-                  <span>復習の順番</span>
-                  {allDueQueued.length > 0 && (
-                    <span className="tabular-nums whitespace-nowrap">
-                      回復しやすい {rehabBucketCount}問 · 要集中 {deeplyOverdueCount}問
-                    </span>
-                  )}
+            {/* Queue Order & Session Size Controls (Concise, aligned labels) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-border">
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold text-ink-muted">
+                  並び順
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     onClick={() => handleModeChange('rehab')}
                     aria-pressed={isRehabMode}
-                    className={`min-h-[44px] px-2.5 sm:px-3 py-2 rounded-xl border text-left transition-colors flex items-center gap-1.5 sm:gap-2 ${
+                    className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold transition-colors flex items-center justify-center whitespace-nowrap ${
                       isRehabMode
-                        ? 'bg-brand-soft dark:bg-slate-700 border-brand dark:border-slate-500/70 text-brand dark:text-white'
+                        ? 'bg-brand text-white border-brand shadow-xs'
                         : 'bg-elevated border-border text-ink-muted hover:text-ink'
                     }`}
                   >
-                    <HeartHandshake className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" aria-hidden="true" />
-                    <div className="min-w-0">
-                      <div className="text-[11px] sm:text-xs font-bold leading-tight whitespace-nowrap">
-                        思い出しやすい順
-                      </div>
-                      <div className="text-[10px] opacity-85 truncate">
-                        忘却直前から回復
-                      </div>
-                    </div>
+                    易しい順
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleModeChange('lowest_retention')}
                     aria-pressed={!isRehabMode}
-                    className={`min-h-[44px] px-2.5 sm:px-3 py-2 rounded-xl border text-left transition-colors flex items-center gap-1.5 sm:gap-2 ${
+                    className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold transition-colors flex items-center justify-center whitespace-nowrap ${
                       !isRehabMode
-                        ? 'bg-brand-soft dark:bg-slate-700 border-brand dark:border-slate-500/70 text-brand dark:text-white'
+                        ? 'bg-brand text-white border-brand shadow-xs'
                         : 'bg-elevated border-border text-ink-muted hover:text-ink'
                     }`}
                   >
-                    <TrendingDown className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" aria-hidden="true" />
-                    <div className="min-w-0">
-                      <div className="text-[11px] sm:text-xs font-bold leading-tight whitespace-nowrap">
-                        忘れかけ優先
-                      </div>
-                      <div className="text-[10px] opacity-85 truncate">
-                        定着率が低い順
-                      </div>
-                    </div>
+                    期限順
                   </button>
                 </div>
               </div>
 
-              <div className="md:col-span-4 space-y-1.5">
+              <div className="space-y-1.5">
                 <div className="text-[11px] font-semibold text-ink-muted">
                   1回の問題数
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-1.5">
                   {([10, 20] as const).map((cap) => {
                     const active = sessionLimit === cap;
                     return (
@@ -704,11 +660,11 @@ export function ReviewHubScreen() {
             {allDueQueued.length > 20 && (
               <div className="rounded-xl bg-warning-soft/80 border border-warning/30 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-warning">
                 <Sparkles className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-                <p className="leading-relaxed text-pretty">
+                <p className="leading-relaxed prose-justify">
                   復習待ちが{allDueQueued.length}問あります。
                   {isRehabMode
-                    ? '「思い出しやすい順」で、無理なくテンポ良く立て直せます。'
-                    : '「思い出しやすい順」へ切り替えると、負担を抑えて立て直せます。'}
+                    ? '「易しい順」で無理なくテンポ良く立て直せます。'
+                    : '「易しい順」へ切り替えると負担を抑えて立て直せます。'}
                 </p>
               </div>
             )}
@@ -769,9 +725,9 @@ export function ReviewHubScreen() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label className="flex items-center gap-2 min-h-[44px] px-3 rounded-xl bg-elevated border border-border text-xs">
                 <BookOpen className="h-4 w-4 text-ink-muted shrink-0" aria-hidden="true" />
-                <span className="text-ink-muted font-semibold shrink-0">書籍</span>
+                <span className="text-ink-muted font-semibold shrink-0">教材</span>
                 <select
-                  aria-label="書籍フィルタ"
+                  aria-label="教材フィルタ"
                   value={selectedBookId}
                   onChange={(e) => {
                     setSelectedBookId(e.target.value);
@@ -780,11 +736,11 @@ export function ReviewHubScreen() {
                   className="flex-1 min-w-0 bg-transparent text-ink font-semibold focus:outline-none py-2"
                 >
                   <option value="all" className="bg-surface text-ink">
-                    すべての書籍（{books.length}冊）
+                    すべての教材（{books.length}件）
                   </option>
                   {books.map((b) => (
                     <option key={b.bookId} value={b.bookId} className="bg-surface text-ink">
-                      {b.shortTitle}
+                      {b.title}
                     </option>
                   ))}
                 </select>
@@ -852,7 +808,7 @@ export function ReviewHubScreen() {
               <p className="text-xs sm:text-sm text-ink-muted max-w-sm mx-auto leading-relaxed text-pretty">
                 {quickFilter === 'due'
                   ? 'この調子です！本棚で新しい単元に進むか、「すべて」から問題を見直せます。'
-                  : '別のフィルタや書籍・テーマを選んでください。'}
+                  : '別のフィルタや教材・テーマを選んでください。'}
               </p>
               <div className="flex flex-col gap-2.5 max-w-xs mx-auto pt-1">
                 {quickFilter !== 'all' && (
@@ -903,7 +859,7 @@ export function ReviewHubScreen() {
                           aria-hidden="true"
                         />
                         <span className="text-xs font-bold text-ink truncate">
-                          {entry.bookShortTitle}
+                          {entry.bookTitle}
                         </span>
                         {question.concept_tag && (
                           <span className="text-[11px] text-ink-muted truncate hidden sm:inline">

@@ -492,9 +492,8 @@ export function LectureScreen({
               <ArrowLeft className="h-5 w-5" aria-hidden="true" />
             </button>
             <div className="min-w-0 flex-1">
-              <div className="text-[11px] font-semibold text-ink-muted truncate">
-                {liveData.book?.shortTitle ?? liveData.unit.data.book.short_title} · 単元{' '}
-                {liveData.unit.data.unit.unit_number}
+              <div className="text-[11px] font-semibold text-ink-muted truncate tabular-nums">
+                単元 {liveData.unit.data.unit.unit_number}
               </div>
               <h1 className="text-sm font-bold text-ink truncate">
                 {liveData.unit.data.unit.title}
@@ -722,7 +721,7 @@ export function LectureScreen({
                           <span className="mt-1 h-5 w-5 rounded-full bg-brand-soft text-brand text-[11px] font-bold flex items-center justify-center shrink-0 tabular-nums">
                             {idx + 1}
                           </span>
-                          <div className="min-w-0 flex-1">
+                          <div className="min-w-0 flex-1 prose-justify">
                             <MathText
                               html={pt}
                               inline
@@ -755,7 +754,7 @@ export function LectureScreen({
                     </div>
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="text-xs font-bold text-warning">覚え方のコツ</div>
-                      <div className="text-sm text-ink leading-relaxed">
+                      <div className="text-sm text-ink leading-relaxed prose-justify">
                         <MathText
                           html={preparedMemoryHook}
                           inline
@@ -931,7 +930,7 @@ export function LectureScreen({
                   type="button"
                   disabled={isCompleting}
                   onClick={() => void handleFinishLecture(false)}
-                  aria-label="講義を完了して書籍画面へ戻る"
+                  aria-label="講義を完了して教材画面へ戻る"
                   className="min-h-[48px] px-3 rounded-xl border border-border bg-elevated hover:bg-border/50 text-ink text-xs font-semibold inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap"
                 >
                   <span>講義だけ完了</span>

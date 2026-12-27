@@ -566,7 +566,7 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
     await expect(page.getByText('講義完了')).toBeVisible();
 
     // Verify SVG renders inside migrated v2 unit lecture
-    await page.getByRole('button', { name: /講義（1枚）/ }).first().click();
+    await page.getByRole('button', { name: /講義\s*\(1枚\)/ }).first().click();
     await expect(page.getByText('アルミノシリケート骨格')).toBeVisible();
     await expect(page.locator('svg[role="img"], figure svg').first()).toBeVisible();
     await page.getByRole('button', { name: '講義を終了して戻る' }).click();
@@ -589,7 +589,7 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
       .first();
     await expect(unit1Card.getByText('講義完了')).toHaveCount(0);
 
-    await unit1Card.getByRole('button', { name: /講義（3枚）/ }).click();
+    await unit1Card.getByRole('button', { name: /講義\s*\(3枚\)/ }).click();
     await expect(page.getByText('反応速度式と反応次数の決定')).toBeVisible();
 
     // Toggle Cloze Mask ("暗記シート") ON and verify individual tap reveal
@@ -626,8 +626,8 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
     await page.getByRole('button', { name: /遅い第1段階（律速段階）/ }).click();
     await expect(page.getByText('正解！しっかり理解できています。')).toBeVisible();
 
-    // Click "講義だけ完了" (aria-label: 講義を完了して書籍画面へ戻る) to verify "講義完了" badge on roadmap
-    await page.getByRole('button', { name: '講義を完了して書籍画面へ戻る' }).click();
+    // Click "講義だけ完了" (aria-label: 講義を完了して教材画面へ戻る) to verify "講義完了" badge on roadmap
+    await page.getByRole('button', { name: '講義を完了して教材画面へ戻る' }).click();
     await expect(page.getByText('学習ロードマップ')).toBeVisible({ timeout: 10_000 });
     await expect(
       page
@@ -649,7 +649,7 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
       .locator('article')
       .filter({ hasText: '反応速度式と活性化エネルギー' })
       .first()
-      .getByRole('button', { name: /演習（7問）/ })
+      .getByRole('button', { name: /演習\s*\(7問\)/ })
       .click();
 
     const sheet = page.locator('section[aria-label="解説ボトムシート"]');
@@ -783,7 +783,8 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
     // Navigate back Home and confirm streak & today's activity
     await page.getByRole('button', { name: 'ホームへ' }).click();
     await expect(page.getByText('今日のミッション')).toBeVisible();
-    await expect(page.getByText(/1\s*日連続/)).toBeVisible();
+    await expect(page.getByText('継続日数')).toBeVisible();
+    await expect(page.getByText('継続中')).toBeVisible();
 
     // ========================================================================
     // (d) Reload Persistence
@@ -1027,7 +1028,7 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
     // Soft-delete v2_zeolite_book via Settings -> 教材管理 and ensure zero ghost cards remain
     await navTab(page, '分析');
     await page.getByRole('button', { name: /設定・同期/ }).click();
-    await expect(page.getByText(/アプリバージョン: v3\.1/)).toBeVisible();
+    await expect(page.getByText(/アプリバージョン: v3\.2/)).toBeVisible();
     await page.getByRole('tab', { name: '教材管理' }).click();
     const zeoliteRow = page
       .locator('div.rounded-xl')
@@ -1039,7 +1040,31 @@ test.describe('Phase 13 Layer 5: Full User Journey, Offline PWA & Disaster Recov
 
     await navTab(page, '復習');
     await page.getByRole('tab', { name: /すべて/ }).click();
-    await expect(page.locator('main')).not.toContainText('ゼオライトv2');
+    await expect(page.locator('main')).not.toContainText('v2バックアップ資産：多孔質ゼオライト科学');
+
+    // ========================================================================
+    // (h) Progress-Only Reset (Preserves Books, Units, Sync Config & PAT)
+    // ========================================================================
+    await navTab(page, '分析');
+    await page.getByRole('button', { name: /設定・同期/ }).click();
+    await page.getByRole('tab', { name: '同期・データ' }).click();
+    await page.getByRole('button', { name: '学習記録のみリセット' }).click();
+    const resetDialog = page.getByRole('dialog', { name: '学習記録リセットの確認' });
+    await expect(resetDialog).toBeVisible();
+    await resetDialog.locator('input[type="checkbox"]').check();
+    await resetDialog.getByRole('button', { name: 'リセットを実行する' }).click();
+    await expect(resetDialog).toBeHidden({ timeout: 10_000 });
+
+    const afterProgressResetSnap = await readDbSnapshot(page);
+    expect(afterProgressResetSnap.books.filter((b) => b.deletedAt === null).length).toBe(2);
+    expect(afterProgressResetSnap.studyLogs.length).toBe(0);
+    expect(afterProgressResetSnap.reviewCards.length).toBe(0);
+    expect(afterProgressResetSnap.completedLectures.length).toBe(0);
+    expect(afterProgressResetSnap.dailyStats.length).toBe(0);
+    for (const sc of afterProgressResetSnap.bookScores) {
+      expect(sc.score).toBe(0);
+      expect(sc.tier).toBe('Unranked');
+    }
 
     // ------------------------------------------------------------------------
     // Final Zero Runtime Error Assertions

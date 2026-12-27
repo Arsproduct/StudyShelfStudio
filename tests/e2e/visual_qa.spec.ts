@@ -33,6 +33,7 @@ interface ScreenAuditMetrics {
   smallTouchTargets: string[];
   viewportClippedElements: string[];
   forbiddenCopyHits: string[];
+  buttonTruncationHits: string[];
   tabWidthViolations: string[];
   contrastViolations: string[];
   katexErrors: number;
@@ -647,6 +648,7 @@ async function auditScreen(
     }
 
     const forbiddenCopyHits: string[] = [];
+    const buttonTruncationHits: string[] = [];
     const tabWidthViolations: string[] = [];
     const contrastViolations: string[] = [];
 
@@ -669,6 +671,13 @@ async function auditScreen(
       { name: 'old_smart_review', re: /スマート復習/ },
       { name: 'old_active_lecture', re: /アクティブ講義/ },
       { name: 'tier_up_en', re: /TIER UP/ },
+      { name: 'book_wording_shoseki', re: /書籍/ },
+      {
+        name: 'tier_katakana_suffix',
+        re: /（(?:ブロンズ|シルバー|ゴールド|プラチナ|ダイヤモンド|マスター|グランドマスター)）/,
+      },
+      { name: 'old_review_sort_long', re: /思い出しやすい順|忘れかけ優先/ },
+      { name: 'home_mission_noise', re: /今日のリング完成|今日解いて継続/ },
       { name: 'raw_dev_jargon', re: /\b(?:FSRS|IRT-CAT|prompt_html|source_metrics|independent_blind)\b/ },
     ];
     for (const pat of FORBIDDEN_PATTERNS) {
@@ -679,6 +688,28 @@ async function auditScreen(
           if (!pat.re.test(textWithoutTextareas)) continue;
         }
         forbiddenCopyHits.push(pat.name);
+      }
+    }
+
+    // Gate 1b: No "?" guide button inside any screen header
+    for (const header of Array.from(document.querySelectorAll('header'))) {
+      if (header.querySelector('button[aria-label="使い方ガイドを開く"]')) {
+        forbiddenCopyHits.push('header_guide_question_button');
+      }
+    }
+
+    // Gate 1c: Zero text truncation inside roadmap lecture/quiz buttons even at 360px
+    for (const btn of Array.from(document.querySelectorAll<HTMLElement>('main button'))) {
+      if (!isVisibleElement(btn)) continue;
+      const txt = (btn.innerText || '').trim();
+      if (!/^(?:講義|演習)\s*\(\d+(?:枚|問)\)$/.test(txt)) continue;
+      if (btn.scrollWidth > btn.clientWidth + 1) {
+        buttonTruncationHits.push(`Button overflow: "${txt}" (${btn.scrollWidth}>${btn.clientWidth})`);
+      }
+      for (const sp of Array.from(btn.querySelectorAll<HTMLElement>('span'))) {
+        if (sp.scrollWidth > sp.clientWidth + 1) {
+          buttonTruncationHits.push(`Span truncated: "${txt}" (${sp.scrollWidth}>${sp.clientWidth})`);
+        }
       }
     }
 
@@ -767,6 +798,7 @@ async function auditScreen(
       smallTouchTargets,
       viewportClippedElements,
       forbiddenCopyHits,
+      buttonTruncationHits,
       tabWidthViolations,
       contrastViolations,
       katexErrors,
@@ -784,6 +816,7 @@ async function auditScreen(
     smallTouchTargets: domAudit.smallTouchTargets,
     viewportClippedElements: domAudit.viewportClippedElements,
     forbiddenCopyHits: domAudit.forbiddenCopyHits,
+    buttonTruncationHits: domAudit.buttonTruncationHits,
     tabWidthViolations: domAudit.tabWidthViolations,
     contrastViolations: domAudit.contrastViolations,
     katexErrors: domAudit.katexErrors,
@@ -982,7 +1015,7 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       // ------------------------------------------------------------------
       // 04. Active Lecture Screen (Cloze Mask + Micro-Check + TTS Bar)
       // ------------------------------------------------------------------
-      await page.getByRole('button', { name: /講義（3枚）/ }).first().click();
+      await page.getByRole('button', { name: /講義\s*\(3枚\)/ }).first().click();
       await expect(page.getByText('反応速度式と反応次数の決定')).toBeVisible();
 
       // Enable Cloze Mask ("暗記シート")
@@ -1148,11 +1181,12 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       });
 
       // ------------------------------------------------------------------
-      // 08. Review Hub (思い出しやすい順 + Slim 2-Button Cards)
+      // 08. Review Hub (易しい順 / 期限順 + Slim 2-Button Cards)
       // ------------------------------------------------------------------
       await navClick('復習');
       await expect(page.getByRole('heading', { name: '復習', exact: true })).toBeVisible();
-      await expect(page.getByText('思い出しやすい順')).toBeVisible();
+      await expect(page.getByRole('button', { name: '易しい順', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: '期限順', exact: true })).toBeVisible();
       await expect(page.getByText(/定着率 \d+%/).first()).toBeVisible();
 
       await auditScreen(page, vp, '08_review_hub', collector, {
@@ -1167,10 +1201,10 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
         scrollSelectorBeforeShot: 'article.card-editorial',
       });
 
-      // Test switching to 忘れかけ優先 & back to 思い出しやすい順
-      await page.getByRole('button', { name: /忘れかけ優先/ }).click();
+      // Test switching to 期限順 & back to 易しい順
+      await page.getByRole('button', { name: '期限順', exact: true }).click();
       await waitForUiSettled(page);
-      await page.getByRole('button', { name: /思い出しやすい順/ }).click();
+      await page.getByRole('button', { name: '易しい順', exact: true }).click();
       await waitForUiSettled(page);
 
       // ------------------------------------------------------------------
@@ -1230,7 +1264,7 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       // ------------------------------------------------------------------
       // 10b. Dedicated Guide Screen (5 Chapters + Auto Question Count Prompt + Q&A)
       // ------------------------------------------------------------------
-      await page.getByRole('button', { name: '使い方ガイドを開く' }).click();
+      await page.getByRole('button', { name: /作り方ガイドを見る/ }).click();
       await expect(page.getByRole('heading', { name: '使い方ガイド' })).toBeVisible();
       await expect(page.getByText('第1章: 教材の作り方と取り込み')).toBeVisible();
       await expect(page.getByRole('radio', { name: 'おまかせ' })).toHaveAttribute('aria-checked', 'true');
@@ -1309,7 +1343,7 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       await expect(page.getByRole('heading', { name: '設定', exact: true })).toBeVisible();
 
       // Tab 1: 学習・表示 (+ App Version visible)
-      await expect(page.getByText(/アプリバージョン: v3\.1/)).toBeVisible();
+      await expect(page.getByText(/アプリバージョン: v3\.2/)).toBeVisible();
       await expect(
         page.getByRole('button', { name: '最新バージョンを確認・再読み込み' }),
       ).toBeVisible();
@@ -1346,6 +1380,15 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
         scrollSelectorBeforeShot: 'text=スマホ ⇄ PC 同期設定の引き継ぎ',
         expectLargeSvgSelector: 'svg[aria-label*="QR"]',
       });
+
+      // Audit Progress-Only Reset 2-Step Confirmation Modal
+      await page.getByRole('button', { name: '学習記録のみリセット' }).click();
+      await expect(page.getByRole('dialog', { name: '学習記録リセットの確認' })).toBeVisible();
+      await auditScreen(page, vp, '12d_settings_reset_dialog', collector, {
+        isOverlayActive: true,
+      });
+      await page.getByRole('button', { name: 'キャンセル' }).click();
+      await expect(page.getByRole('dialog')).toBeHidden();
 
       // ------------------------------------------------------------------
       // DARK MODE AUDIT & SCREENSHOTS (4 Key Screens)
@@ -1385,7 +1428,7 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       });
 
       // Dark 4: Quiz + Seamless Explanation Bottom Sheet
-      await page.getByRole('button', { name: /演習（7問）/ }).first().click();
+      await page.getByRole('button', { name: /演習\s*\(7問\)/ }).first().click();
       await expect(page.getByText('1 / 7')).toBeVisible();
       await page
         .locator('[role="radiogroup"] button')
@@ -1750,6 +1793,10 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
           (s, r) => s + (r.forbiddenCopyHits?.length ?? 0),
           0,
         ),
+        buttonTruncationCount: mergedResults.reduce(
+          (s, r) => s + (r.buttonTruncationHits?.length ?? 0),
+          0,
+        ),
         tabWidthViolationCount: mergedResults.reduce(
           (s, r) => s + (r.tabWidthViolations?.length ?? 0),
           0,
@@ -1793,6 +1840,9 @@ test.describe('Phase 12 Visual QA (Layer 3 Mechanical + Layer 4 Screenshots)', (
       }
       for (const item of r.forbiddenCopyHits ?? []) {
         failures.push(`${tag} Forbidden copy: ${item}`);
+      }
+      for (const item of r.buttonTruncationHits ?? []) {
+        failures.push(`${tag} Button truncation: ${item}`);
       }
       for (const item of r.tabWidthViolations ?? []) {
         failures.push(`${tag} Tab width/clip: ${item}`);

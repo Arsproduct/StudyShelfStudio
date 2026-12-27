@@ -340,9 +340,7 @@ export function ResultScreen({ summary }: ResultScreenProps) {
                 goal={effort.dailyRing.goal}
                 completed={effort.dailyRing.completed}
                 currentStreak={effort.streak.currentStreak}
-                freezesAvailable={effort.streak.freezesAvailable}
-                streakAtRisk={effort.streak.streakAtRisk}
-                size={96}
+                size={88}
               />
             </motion.section>
           )}
@@ -358,7 +356,7 @@ export function ResultScreen({ summary }: ResultScreenProps) {
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xs font-bold text-ink-muted tracking-wide flex items-center gap-1.5">
                   <Award className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
-                  {summary.mode === 'assessment' ? '実力判定の結果' : '書籍スコア'}
+                  {summary.mode === 'assessment' ? '実力判定の結果' : '教材スコア'}
                 </h2>
               </div>
 
@@ -369,10 +367,10 @@ export function ResultScreen({ summary }: ResultScreenProps) {
                     <>
                       <TierBadge tier={summary.tierBefore} size="sm" />
                       <ArrowRight className="h-4 w-4 text-ink-muted" aria-hidden="true" />
-                      <TierBadge tier={summary.tierAfter!} size="md" showJapanese />
+                      <TierBadge tier={summary.tierAfter!} size="md" />
                     </>
                   ) : (
-                    <TierBadge tier={summary.tierAfter!} size="md" showJapanese />
+                    <TierBadge tier={summary.tierAfter!} size="md" />
                   )}
                 </div>
 
@@ -405,7 +403,7 @@ export function ResultScreen({ summary }: ResultScreenProps) {
                 </div>
 
                 {summary.mode === 'assessment' && (
-                  <p className="text-xs text-ink-muted leading-snug text-pretty">
+                  <p className="text-xs text-ink-muted leading-snug prose-justify">
                     {tierPromoted
                       ? 'おめでとうございます！実力判定テストでランクアップしました。'
                       : '今回の解答結果に基づき実力スコアを更新しました。'}

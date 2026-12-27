@@ -71,17 +71,17 @@ const FAQ_ITEMS: ReadonlyArray<{ id: string; q: string; a: string }> = [
   {
     id: 'score-drop',
     q: '通常の演習や復習で間違えると、スコアやランクは下がりますか？',
-    a: 'いいえ、通常の単元演習や復習では、間違えても実力スコアやランクは下がりません。ミスを恐れずに挑戦してください。本格的な測定を行いたいときだけ、書籍詳細の「実力判定テスト」を受ける仕組みです。',
+    a: 'いいえ、通常の単元演習や復習では、間違えても実力スコアやランクは下がりません。ミスを恐れずに挑戦してください。本格的な測定を行いたいときだけ、教材詳細の「実力判定テスト」を受ける仕組みです。',
   },
   {
     id: 'review-pileup',
     q: 'しばらく勉強できず、復習問題が大量に溜まってしまいました。',
-    a: '復習画面の「思い出しやすい順」（既定）と「1回10問」を使えば安心です。完全に忘れた問題で詰まらないよう、すぐ思い出せる問題から無理なく立て直せます。',
+    a: '復習画面の「易しい順」（既定）と「1回10問」を使えば安心です。完全に忘れた問題で詰まらないよう、すぐ思い出せる問題から無理なく立て直せます。',
   },
   {
     id: 'edit-question',
     q: '取り込んだ問題に誤字や解説の補足を見つけたら直せますか？',
-    a: 'はい。書籍詳細の各単元にある「問題一覧・編集」や、復習画面の各カード右上メニューの「問題を編集」から、問題文・選択肢・解説をその場で修正できます。',
+    a: 'はい。教材詳細の各単元にある「問題一覧・編集」や、復習画面の各カード右上メニューの「問題を編集」から、問題文・選択肢・解説をその場で修正できます。',
   },
   {
     id: 'device-change',
@@ -107,7 +107,7 @@ function buildAntigravityRequestPrompt(
     '',
     '【教材情報】',
     '- 入力ソース: `incoming_units/` に配置した資料・画像',
-    `- 書籍名: ${safeBook}`,
+    `- 教材名: ${safeBook}`,
     `- 対象単元・ページ範囲: ${safeUnit}`,
     countLine,
     '- 出力先: `output_units/` 配下に完成 JSON を保存（公開リポジトリへは絶対に commit / push しないこと）',
@@ -197,8 +197,8 @@ export function GuideScreen({ initialChapter = 'materials' }: GuideScreenProps) 
 
   return (
     <div className="px-4 pt-4 pb-nav-safe sm:px-6 sm:pt-6 max-w-3xl mx-auto space-y-5">
-      {/* Header */}
-      <header className="flex items-center gap-2">
+      {/* Header (Unified sub-screen header) */}
+      <header className="min-h-[44px] flex items-center gap-2">
         <button
           type="button"
           onClick={() => {
@@ -210,14 +210,9 @@ export function GuideScreen({ initialChapter = 'materials' }: GuideScreenProps) 
         >
           <ArrowLeft className="h-5 w-5" aria-hidden="true" />
         </button>
-        <div className="min-w-0">
-          <h1 className="text-lg sm:text-xl font-bold tracking-tight text-ink">
-            使い方ガイド
-          </h1>
-          <p className="text-xs text-ink-muted">
-            教材作成・学習のコツ・同期・Q&amp;A
-          </p>
-        </div>
+        <h1 className="text-lg sm:text-xl font-bold tracking-tight text-ink">
+          使い方ガイド
+        </h1>
       </header>
 
       {/* 5-Chapter Navigation: Horizontal Scroll Rail on Mobile / Equal 5-Col on Desktop */}
@@ -269,7 +264,7 @@ export function GuideScreen({ initialChapter = 'materials' }: GuideScreenProps) 
               <h2 className="text-base sm:text-lg font-bold text-ink text-balance">
                 第1章: 教材の作り方と取り込み
               </h2>
-              <p className="text-xs sm:text-sm text-ink-muted leading-relaxed text-pretty">
+              <p className="text-xs sm:text-sm text-ink-muted leading-relaxed prose-justify">
                 Antigravity で教材データ（JSON）を作成・独立査読し、アプリへ取り込んで同期するだけでスマホでも学習できます。
               </p>
             </div>
@@ -308,7 +303,7 @@ export function GuideScreen({ initialChapter = 'materials' }: GuideScreenProps) 
                     <div className="text-xs sm:text-sm font-bold text-ink text-balance">
                       {item.title}
                     </div>
-                    <p className="text-xs text-ink-muted leading-relaxed text-pretty">
+                    <p className="text-xs text-ink-muted leading-relaxed prose-justify">
                       {item.body}
                     </p>
                   </div>
@@ -318,7 +313,7 @@ export function GuideScreen({ initialChapter = 'materials' }: GuideScreenProps) 
 
             <div className="rounded-xl border border-success/30 bg-success-soft/70 p-3 flex items-start gap-2.5 text-xs text-success">
               <Lock className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <p className="leading-relaxed text-pretty">
+              <p className="leading-relaxed prose-justify">
                 <code className="font-mono">incoming_units/</code> と{' '}
                 <code className="font-mono">output_units/</code> は公開リポジトリに追跡されず、教材データは非公開の同期先だけに保管されます。
               </p>
@@ -334,14 +329,14 @@ export function GuideScreen({ initialChapter = 'materials' }: GuideScreenProps) 
                   教材作成の定型プロンプト
                 </h3>
               </div>
-              <p className="text-xs text-ink-muted leading-relaxed text-pretty">
+              <p className="text-xs text-ink-muted leading-relaxed prose-justify">
                 コピーして Antigravity に送るだけで、独立査読まで完了した教材が仕上がります。問題数は「おまかせ」が既定です。
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label className="space-y-1">
-                <span className="text-[11px] font-bold text-ink-muted">書籍名（任意）</span>
+                <span className="text-[11px] font-bold text-ink-muted">教材名（任意）</span>
                 <input
                   type="text"
                   value={promptBookName}
@@ -482,29 +477,29 @@ export function GuideScreen({ initialChapter = 'materials' }: GuideScreenProps) 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="rounded-xl border border-border bg-elevated p-4 space-y-1.5">
                 <div className="text-xs font-bold text-brand">1. 講義で理解を固める</div>
-                <p className="text-xs text-ink-muted leading-relaxed text-pretty">
+                <p className="text-xs text-ink-muted leading-relaxed prose-justify">
                   「暗記シート」で重要語句を隠して確認できます。移動中は音声読み上げで耳から復習するのも効果的です。
                 </p>
               </div>
 
               <div className="rounded-xl border border-border bg-elevated p-4 space-y-1.5">
                 <div className="text-xs font-bold text-brand">2. 正解時の手応えを正直に選ぶ</div>
-                <p className="text-xs text-ink-muted leading-relaxed text-pretty">
+                <p className="text-xs text-ink-muted leading-relaxed prose-justify">
                   「迷った / できた / 楽勝」を選ぶと、定着度に合わせて最適な復習タイミングが自動で決まります。
                 </p>
               </div>
 
               <div className="rounded-xl border border-border bg-elevated p-4 space-y-1.5">
-                <div className="text-xs font-bold text-brand">3. 復習は「思い出しやすい順」で安心</div>
-                <p className="text-xs text-ink-muted leading-relaxed text-pretty">
+                <div className="text-xs font-bold text-brand">3. 復習は「易しい順」で安心</div>
+                <p className="text-xs text-ink-muted leading-relaxed prose-justify">
                   1回10問に区切り、記憶が戻る問題から優先して出題します。復習が溜まっても無理なく再開できます。
                 </p>
               </div>
 
               <div className="rounded-xl border border-border bg-elevated p-4 space-y-1.5">
                 <div className="text-xs font-bold text-brand">4. 継続と実力の2つで成長を実感</div>
-                <p className="text-xs text-ink-muted leading-relaxed text-pretty">
-                  連続学習（7日ごとにフリーズ保護を付与）と、0〜1000点の書籍スコア・8段階ランクで成長が見えます。
+                <p className="text-xs text-ink-muted leading-relaxed prose-justify">
+                  毎日の継続日数と、0〜1000点の教材スコア・8段階ランクで着実な成長が見えます。
                 </p>
               </div>
             </div>
@@ -526,26 +521,26 @@ export function GuideScreen({ initialChapter = 'materials' }: GuideScreenProps) 
             <h2 className="text-base sm:text-lg font-bold text-ink text-balance">
               第3章: PC ⇄ スマホの同期と引き継ぎ
             </h2>
-            <p className="text-xs sm:text-sm text-ink-muted leading-relaxed text-pretty">
+            <p className="text-xs sm:text-sm text-ink-muted leading-relaxed prose-justify">
               GitHub の非公開リポジトリを使うことで、PC とスマホの教材・学習履歴を安全に双方向同期できます。
             </p>
 
             <ol className="space-y-2.5 text-xs text-ink-muted">
               <li className="rounded-xl border border-border bg-elevated p-3.5 space-y-1">
                 <div className="font-bold text-ink">1. 最初の1台で同期を設定する</div>
-                <p className="leading-relaxed text-pretty">
+                <p className="leading-relaxed prose-justify">
                   GitHub で非公開リポジトリを作成し、読み書き権限だけのトークンを設定画面の「同期・データ」へ保存します。
                 </p>
               </li>
               <li className="rounded-xl border border-border bg-elevated p-3.5 space-y-1">
                 <div className="font-bold text-ink">2. コード・QR で別端末へ引き継ぐ</div>
-                <p className="leading-relaxed text-pretty">
+                <p className="leading-relaxed prose-justify">
                   合言葉で暗号化した引き継ぎコードを作成し、もう1台の端末で読み込むだけでトークン手打ちなしに設定完了です。
                 </p>
               </li>
               <li className="rounded-xl border border-border bg-elevated p-3.5 space-y-1">
                 <div className="font-bold text-ink">3. 両端末の学習記録を自動統合</div>
-                <p className="leading-relaxed text-pretty">
+                <p className="leading-relaxed prose-justify">
                   スマホの学習記録と PC で追加した新教材は、起動時や演習完了時に自動で安全に統合されます。
                 </p>
               </li>
@@ -582,7 +577,7 @@ export function GuideScreen({ initialChapter = 'materials' }: GuideScreenProps) 
             <h2 className="text-base sm:text-lg font-bold text-ink text-balance">
               第4章: バックアップと復元
             </h2>
-            <p className="text-xs sm:text-sm text-ink-muted leading-relaxed text-pretty">
+            <p className="text-xs sm:text-sm text-ink-muted leading-relaxed prose-justify">
               学習履歴を守るため、端末保存・自動保存履歴・バックアップファイルの3重保護を備えています。
             </p>
 
@@ -592,7 +587,7 @@ export function GuideScreen({ initialChapter = 'materials' }: GuideScreenProps) 
                   <CheckCircle2 className="h-4 w-4 text-success shrink-0" aria-hidden="true" />
                   <span>自動保存履歴（直近3回分）</span>
                 </div>
-                <p className="text-ink-muted leading-relaxed text-pretty">
+                <p className="text-ink-muted leading-relaxed prose-justify">
                   演習完了時や日次で復元ポイントを自動保存します。設定の「同期・データ」からいつでも戻せます。
                 </p>
               </div>
@@ -602,7 +597,7 @@ export function GuideScreen({ initialChapter = 'materials' }: GuideScreenProps) 
                   <ShieldCheck className="h-4 w-4 text-brand shrink-0" aria-hidden="true" />
                   <span>完全バックアップ書き出し（トークン除外）</span>
                 </div>
-                <p className="text-ink-muted leading-relaxed text-pretty">
+                <p className="text-ink-muted leading-relaxed prose-justify">
                   全教材と学習履歴を1ファイルに保存できます。トークンは含まれないためクラウドへの退避も安全です。
                 </p>
               </div>
@@ -612,7 +607,7 @@ export function GuideScreen({ initialChapter = 'materials' }: GuideScreenProps) 
                   <Database className="h-4 w-4 text-brand shrink-0" aria-hidden="true" />
                   <span>旧版データからの無損失移行</span>
                 </div>
-                <p className="text-ink-muted leading-relaxed text-pretty">
+                <p className="text-ink-muted leading-relaxed prose-justify">
                   旧版 StudyShelf（v2.0.0）のバックアップや単元ファイルもそのまま無損失で取り込めます。
                 </p>
               </div>
@@ -673,7 +668,7 @@ export function GuideScreen({ initialChapter = 'materials' }: GuideScreenProps) 
                       )}
                     </button>
                     {open && (
-                      <div className="px-3.5 pb-3.5 pt-2 text-xs text-ink-muted leading-relaxed text-pretty border-t border-border/70 bg-surface/50">
+                      <div className="px-3.5 pb-3.5 pt-2 text-xs text-ink-muted leading-relaxed prose-justify border-t border-border/70 bg-surface/50">
                         {item.a}
                       </div>
                     )}

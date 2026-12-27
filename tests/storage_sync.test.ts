@@ -33,6 +33,7 @@ import {
   listActiveUnitsByBook,
   markLectureCompleted,
   recordQuestionAttempt,
+  resetLearningProgress,
   softDeleteBook,
   softDeleteUnit,
   updateAppSettings,
@@ -61,6 +62,7 @@ import {
 import {
   clearStoredSyncToken,
   getStoredSyncToken,
+  getSyncConfig,
   mergeCompletedLectures,
   mergeReviewCards,
   mergeStudyLogs,
@@ -1291,6 +1293,191 @@ describe('syncEngine.ts & GitHub Repo / Gist Providers', () => {
     const activeAfterDelete = filterActiveReviewCards(afterCards, afterActiveIds);
     expect(activeAfterDelete).toHaveLength(0);
     expect(buildReviewQueue(activeAfterDelete, tLater, { limit: 10 })).toHaveLength(0);
+  });
+
+  it('resetLearningProgress preserves books, units, syncConfig, PAT, and preferences while clearing all progress and preventing cloud sync resurrection', async () => {
+    const server = new InMemoryGitHubRepoServer();
+    const fetchImpl = server.createFetch();
+    const dbA = createTestDb('reset_device_a');
+    const dbB = createTestDb('reset_device_b');
+
+    const t0 = Date.UTC(2026, 11, 28, 1, 0, 0);
+    const dateKey = '2026-12-28';
+
+    // 1. Setup Device A with sample book, custom preferences, sync config, PAT, and real progress
+    await seedSampleBookIfEmpty(dbA, t0);
+    await updateAppSettings(
+      {
+        theme: 'dark',
+        dailyGoal: 15,
+        soundEnabled: false,
+        streakFreezes: 2,
+      },
+      dbA,
+      t0,
+    );
+    await saveSyncConfig(
+      {
+        provider: 'github_repo',
+        owner: 'tester',
+        repo: 'sync-private',
+        branch: 'main',
+        autoSyncEnabled: true,
+      },
+      dbA,
+      t0,
+    );
+    setStoredSyncToken('github_pat_keep_me_after_reset');
+
+    await markLectureCompleted(
+      'sample-ch01-u01',
+      SAMPLE_BOOK_ID,
+      3,
+      t0 + 1000,
+      dbA,
+      dateKey,
+      45_000,
+    );
+    await recordQuestionAttempt(
+      {
+        questionId: 'sample-u01-q01',
+        bookId: SAMPLE_BOOK_ID,
+        unitId: 'sample-ch01-u01',
+        conceptTag: '活性化エネルギーと触媒',
+        difficulty: 25,
+        isCorrect: true,
+        rating: FSRS_RATING.Good,
+        mode: 'unit',
+        durationMs: 4000,
+        nowMs: t0 + 2000,
+        localDateKey: dateKey,
+      },
+      dbA,
+    );
+
+    const syncCfg = {
+      provider: 'github_repo' as const,
+      owner: 'tester',
+      repo: 'sync-private',
+      branch: 'main',
+      token: 'github_pat_keep_me_after_reset',
+      fetchImpl,
+    };
+
+    // Sync Device A -> GitHub, then Device B pulls & adds its own pre-reset progress
+    await syncNow({ config: syncCfg, nowMs: t0 + 5000 }, dbA);
+    await syncNow({ config: syncCfg, nowMs: t0 + 6000 }, dbB);
+    await recordQuestionAttempt(
+      {
+        questionId: 'sample-u01-q02',
+        bookId: SAMPLE_BOOK_ID,
+        unitId: 'sample-ch01-u01',
+        conceptTag: '反応次数と半減期',
+        difficulty: 45,
+        isCorrect: true,
+        rating: FSRS_RATING.Easy,
+        mode: 'unit',
+        durationMs: 3500,
+        nowMs: t0 + 7000,
+        localDateKey: dateKey,
+      },
+      dbB,
+    );
+    await syncNow({ config: syncCfg, nowMs: t0 + 8000 }, dbB);
+
+    // 2. Device A executes Progress-Only Reset at tReset
+    const tReset = t0 + 60_000;
+    const resetRes = await resetLearningProgress({ nowMs: tReset }, dbA);
+    expect(resetRes.resetAt).toBe(tReset);
+    expect(resetRes.preservedBookCount).toBe(1);
+    expect(resetRes.preservedUnitCount).toBeGreaterThanOrEqual(2);
+
+    // Verify local preservation vs cleared state
+    const afterResetBooks = await listActiveBooks(dbA);
+    expect(afterResetBooks).toHaveLength(1);
+    expect(afterResetBooks[0]!.bookId).toBe(SAMPLE_BOOK_ID);
+    const afterResetUnits = await listActiveUnitsByBook(SAMPLE_BOOK_ID, dbA);
+    expect(afterResetUnits.length).toBeGreaterThanOrEqual(2);
+
+    const afterResetSettings = await getAppSettings(dbA);
+    expect(afterResetSettings.theme).toBe('dark');
+    expect(afterResetSettings.dailyGoal).toBe(15);
+    expect(afterResetSettings.soundEnabled).toBe(false);
+    expect(afterResetSettings.streakFreezes).toBe(0);
+    expect(afterResetSettings.progressResetAt).toBe(tReset);
+
+    const afterResetSyncCfg = await getSyncConfig(dbA);
+    expect(afterResetSyncCfg.provider).toBe('github_repo');
+    expect(afterResetSyncCfg.owner).toBe('tester');
+    expect(afterResetSyncCfg.repo).toBe('sync-private');
+    expect(getStoredSyncToken()).toBe('github_pat_keep_me_after_reset');
+
+    expect(await dbA.reviewCards.count()).toBe(0);
+    expect(await dbA.studyLogs.count()).toBe(0);
+    expect(await dbA.dailyStats.count()).toBe(0);
+    expect(await dbA.completedLectures.count()).toBe(0);
+    const resetScore = await dbA.bookScores.get(SAMPLE_BOOK_ID);
+    expect(resetScore?.score).toBe(0);
+    expect(resetScore?.tier).toBe('Unranked');
+    expect(resetScore?.answeredCount).toBe(0);
+
+    // Pre-reset snapshot was automatically saved for safety
+    const snaps = await listLocalSnapshots(dbA);
+    expect(snaps.some((s) => s.reason === 'pre_reset')).toBe(true);
+
+    // 3. CRITICAL: Sync Device A against GitHub (which still holds BOTH devA & devB pre-reset files on the SAME date!)
+    await syncNow({ config: syncCfg, nowMs: tReset + 5000 }, dbA);
+
+    // ZERO resurrection! Books/units intact, all pre-reset logs/cards/lectures/dailyStats/scores stay wiped
+    expect((await listActiveBooks(dbA)).length).toBe(1);
+    expect(await dbA.reviewCards.count()).toBe(0);
+    expect(await dbA.studyLogs.count()).toBe(0);
+    expect(await dbA.dailyStats.count()).toBe(0);
+    expect(await dbA.completedLectures.count()).toBe(0);
+    const afterSyncScore = await dbA.bookScores.get(SAMPLE_BOOK_ID);
+    expect(afterSyncScore?.score ?? 0).toBe(0);
+    expect(afterSyncScore?.tier ?? 'Unranked').toBe('Unranked');
+
+    // Manifest on GitHub now carries progressResetAt = tReset
+    const remoteManifest = JSON.parse(
+      server.files.get('manifest.json')!.content,
+    ) as RemoteManifest;
+    expect(remoteManifest.progressResetAt).toBe(tReset);
+
+    // 4. Device B syncs later -> adopts remote progressResetAt & clears its own pre-reset progress!
+    await syncNow({ config: syncCfg, nowMs: tReset + 10_000 }, dbB);
+    expect((await listActiveBooks(dbB)).length).toBe(1);
+    expect(await dbB.reviewCards.count()).toBe(0);
+    expect(await dbB.studyLogs.count()).toBe(0);
+    expect(await dbB.dailyStats.count()).toBe(0);
+    expect(await dbB.completedLectures.count()).toBe(0);
+    expect((await getAppSettings(dbB)).progressResetAt).toBe(tReset);
+
+    // 5. New post-reset learning on Device A survives subsequent sync cleanly
+    await recordQuestionAttempt(
+      {
+        questionId: 'sample-u01-q01',
+        bookId: SAMPLE_BOOK_ID,
+        unitId: 'sample-ch01-u01',
+        conceptTag: '活性化エネルギーと触媒',
+        difficulty: 25,
+        isCorrect: true,
+        rating: FSRS_RATING.Good,
+        mode: 'unit',
+        durationMs: 2500,
+        nowMs: tReset + 20_000,
+        localDateKey: dateKey,
+      },
+      dbA,
+    );
+    await syncNow({ config: syncCfg, nowMs: tReset + 25_000 }, dbA);
+    await syncNow({ config: syncCfg, nowMs: tReset + 30_000 }, dbB);
+
+    expect(await dbA.studyLogs.count()).toBe(1);
+    expect(await dbB.studyLogs.count()).toBe(1);
+    expect(await dbB.reviewCards.count()).toBe(1);
+    const statB = await dbB.dailyStats.get(dateKey);
+    expect(statB?.questionsAnswered).toBe(1);
   });
 });
 

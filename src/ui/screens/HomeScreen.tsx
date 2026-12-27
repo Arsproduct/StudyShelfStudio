@@ -7,16 +7,11 @@ import {
   ArrowRight,
   BookOpen,
   CheckCircle2,
-  Flame,
-  HelpCircle,
   Moon,
   Play,
   Plus,
   RotateCcw,
-  Sparkles,
   Sun,
-  Trophy,
-  X,
 } from 'lucide-react';
 import { db } from '../../storage/db';
 import { createSampleBookUnits } from '../../storage/sampleBook';
@@ -36,7 +31,6 @@ import {
   evaluateDailyRing,
   evaluateStreak,
   formatLocalDateKey,
-  getLevelFromXp,
   parseDateKeyToUtcDayNumber,
   utcDayNumberToDateKey,
 } from '../../domain/gamification';
@@ -90,7 +84,6 @@ export function HomeScreen() {
   const startReviewQuiz = useAppStore((s) => s.startReviewQuiz);
   const selectTab = useAppStore((s) => s.selectTab);
   const openWorkflow = useAppStore((s) => s.openWorkflow);
-  const openGuide = useAppStore((s) => s.openGuide);
   const pushToast = useAppStore((s) => s.pushToast);
   const [seedingSample, setSeedingSample] = useState(false);
 
@@ -104,25 +97,6 @@ export function HomeScreen() {
       pushToast('サンプル教材の読み込みに失敗しました', 'danger');
     } finally {
       setSeedingSample(false);
-    }
-  };
-
-  const [guideBannerDismissed, setGuideBannerDismissed] = useState<boolean>(() => {
-    try {
-      return typeof localStorage !== 'undefined' &&
-        localStorage.getItem('studyshelf_guide_banner_dismissed_v3') === '1';
-    } catch {
-      return false;
-    }
-  });
-
-  const handleDismissGuideBanner = () => {
-    playTapSound();
-    setGuideBannerDismissed(true);
-    try {
-      localStorage.setItem('studyshelf_guide_banner_dismissed_v3', '1');
-    } catch {
-      // Ignore storage error
     }
   };
 
@@ -187,8 +161,6 @@ export function HomeScreen() {
     const todayStat = statsByDate.get(todayKey);
     const dailyRing = evaluateDailyRing(todayStat, settings.dailyGoal, todayKey);
     const streak = evaluateStreak(dailyStats, todayKey, settings.streakFreezes);
-    const totalXp = dailyStats.reduce((sum, s) => sum + s.xpEarned, 0);
-    const levelInfo = getLevelFromXp(totalXp);
 
     const activeQuestionIds = collectActiveQuestionIds(books, units);
     const activeReviewCards = filterActiveReviewCards(reviewCards, activeQuestionIds);
@@ -300,7 +272,6 @@ export function HomeScreen() {
       settings,
       dailyRing,
       streak,
-      levelInfo,
       allDueQueue,
       sessionReviewQueue,
       weekDays,
@@ -339,7 +310,6 @@ export function HomeScreen() {
     settings,
     dailyRing,
     streak,
-    levelInfo,
     allDueQueue,
     sessionReviewQueue,
     weekDays,
@@ -358,18 +328,13 @@ export function HomeScreen() {
 
   return (
     <div className="px-4 pt-4 pb-nav-safe sm:px-6 sm:pt-6 max-w-5xl mx-auto space-y-5">
-      {/* Top Header */}
-      <header className="flex items-start justify-between gap-3">
+      {/* Top Header (Unified across top-level tabs) */}
+      <header className="min-h-[44px] flex items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-xs font-semibold text-ink-muted whitespace-nowrap">
-            <span className="whitespace-nowrap">{formatJapaneseToday(now)}</span>
-            <span aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1 text-brand font-bold tabular-nums whitespace-nowrap">
-              <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              Lv.{levelInfo.level}
-            </span>
+          <div className="text-xs font-semibold text-ink-muted whitespace-nowrap">
+            {formatJapaneseToday(now)}
           </div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink mt-0.5 whitespace-nowrap">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink leading-tight whitespace-nowrap">
             {getGreeting(now.getHours())}
           </h1>
         </div>
@@ -378,17 +343,6 @@ export function HomeScreen() {
           <div className="md:hidden">
             <SyncStatusBadge compact />
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              playTapSound();
-              openGuide('study');
-            }}
-            aria-label="使い方ガイドを開く"
-            className="min-w-[44px] min-h-[44px] rounded-xl border border-border bg-surface hover:bg-elevated flex items-center justify-center text-ink-muted hover:text-brand transition-colors"
-          >
-            <HelpCircle className="h-5 w-5" aria-hidden="true" />
-          </button>
           <button
             type="button"
             onClick={() => void handleToggleTheme()}
@@ -443,103 +397,26 @@ export function HomeScreen() {
         </section>
       )}
 
-      {/* First-Time Onboarding Guide Banner (Dismissible) */}
-      {!guideBannerDismissed && (
-        <section
-          aria-label="はじめての使い方案内"
-          className="rounded-2xl border border-brand/25 bg-brand-soft/60 p-3.5 sm:px-4 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-        >
-          <div className="flex items-start gap-2.5 min-w-0 flex-1">
-            <div className="h-9 w-9 rounded-xl bg-surface border border-brand/20 text-brand flex items-center justify-center shrink-0 mt-0.5">
-              <HelpCircle className="h-4.5 w-4.5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-xs sm:text-sm font-bold text-ink leading-snug text-balance">
-                はじめての使い方ガイド
-              </div>
-              <p className="text-xs text-ink-muted leading-relaxed mt-0.5 text-pretty">
-                教材の追加方法や学習のコツ、スマホ同期の手順を確認できます。
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleDismissGuideBanner}
-              aria-label="使い方案内を閉じる"
-              className="sm:hidden min-w-[44px] min-h-[44px] -mt-1 -mr-1 rounded-xl text-ink-muted hover:text-ink hover:bg-surface/80 flex items-center justify-center transition-colors shrink-0"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                playTapSound();
-                openGuide('materials');
-              }}
-              className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl bg-brand hover:bg-brand-hover text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
-            >
-              <span>ガイドを見る</span>
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={handleDismissGuideBanner}
-              aria-label="使い方案内を閉じる"
-              className="hidden sm:flex min-w-[44px] min-h-[44px] rounded-xl text-ink-muted hover:text-ink hover:bg-surface/80 items-center justify-center transition-colors"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        </section>
-      )}
-
       {/* Primary Hero Grid: Today's Mission + One-Tap Resume */}
       {books.length > 0 && (
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* 1. Today's Mission Card */}
+          {/* 1. Today's Mission Card (Simplified: Today's Questions & Streak Only) */}
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.2 }}
             className="card-editorial rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4"
           >
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-ink tracking-tight flex items-center gap-2">
-                <Flame className="h-4 w-4 text-amber-500" aria-hidden="true" />
-                今日のミッション
-              </h2>
-              <span className="text-xs font-semibold text-ink-muted tabular-nums whitespace-nowrap">
-                累計 {levelInfo.totalXp.toLocaleString()} XP
-              </span>
-            </div>
+            <h2 className="text-sm font-bold text-ink tracking-tight">
+              今日のミッション
+            </h2>
 
             <StreakRing
               answered={dailyRing.answered}
               goal={dailyRing.goal}
               completed={dailyRing.completed}
               currentStreak={streak.currentStreak}
-              freezesAvailable={streak.freezesAvailable}
-              streakAtRisk={streak.streakAtRisk}
             />
-
-            {/* Level XP Progress Bar */}
-            <div className="pt-2 border-t border-border/80 space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-ink-muted">
-                  Lv.{levelInfo.level} 次のレベルまで
-                </span>
-                <span className="font-medium text-ink-muted tabular-nums">
-                  {levelInfo.currentLevelXp} / {levelInfo.requiredForNextLevel} XP
-                </span>
-              </div>
-              <div className="h-2 rounded-full bg-elevated overflow-hidden border border-border/60">
-                <div
-                  className="h-full rounded-full bg-brand transition-[width] duration-300"
-                  style={{ width: `${Math.round(levelInfo.progress * 100)}%` }}
-                />
-              </div>
-            </div>
           </motion.div>
 
           {/* 2. One-Tap Resume Card */}
@@ -555,21 +432,20 @@ export function HomeScreen() {
                 style={{ backgroundColor: resumeTarget.book.themeColor }}
               />
 
-              <div className="space-y-2.5 min-w-0">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold tracking-wide text-brand">
-                    前回の続きから
-                  </span>
+              <div className="space-y-2 min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
                   <span
-                    className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-semibold text-white truncate max-w-[160px]"
+                    className="h-2.5 w-2.5 rounded-full shrink-0"
                     style={{ backgroundColor: resumeTarget.book.themeColor }}
-                  >
-                    {resumeTarget.book.shortTitle}
+                    aria-hidden="true"
+                  />
+                  <span className="text-xs font-semibold text-ink-muted truncate">
+                    {resumeTarget.book.title}
                   </span>
                 </div>
 
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-ink-muted tabular-nums">
+                  <div className="text-[11px] font-medium text-ink-subtle tabular-nums">
                     単元 {resumeTarget.unit.data.unit.unit_number}
                     {resumeTarget.unit.data.unit.estimated_study_minutes
                       ? ` · 約${resumeTarget.unit.data.unit.estimated_study_minutes}分`
@@ -578,9 +454,6 @@ export function HomeScreen() {
                   <h2 className="text-base sm:text-lg font-bold text-ink leading-snug mt-0.5 line-clamp-2 text-balance">
                     {resumeTarget.unit.data.unit.title}
                   </h2>
-                  <p className="text-xs text-ink-muted mt-1 text-pretty">
-                    {resumeTarget.subtitle}
-                  </p>
                 </div>
               </div>
 
@@ -651,17 +524,12 @@ export function HomeScreen() {
                 )}
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-base font-bold text-ink tracking-tight text-balance">
-                    今日の復習
-                  </h2>
-                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-elevated border border-border text-ink-muted whitespace-nowrap">
-                    {settings.reviewQueueMode === 'rehab' ? '思い出しやすい順' : '忘れかけ優先'}
-                  </span>
-                </div>
+                <h2 className="text-base font-bold text-ink tracking-tight text-balance">
+                  今日の復習
+                </h2>
 
                 {allDueQueue.length > 0 ? (
-                  <p className="text-xs sm:text-sm text-ink-muted mt-1 leading-relaxed text-pretty">
+                  <p className="text-xs sm:text-sm text-ink-muted mt-1 leading-relaxed prose-justify">
                     復習待ちが{' '}
                     <strong className="text-ink font-bold tabular-nums">
                       {allDueQueue.length}問
@@ -672,7 +540,7 @@ export function HomeScreen() {
                       : '記憶が新しいうちに定着させましょう。'}
                   </p>
                 ) : (
-                  <p className="text-xs sm:text-sm text-ink-muted mt-1 leading-relaxed text-pretty">
+                  <p className="text-xs sm:text-sm text-ink-muted mt-1 leading-relaxed prose-justify">
                     今日の復習はありません。新しい単元の講義や演習に進みましょう。
                   </p>
                 )}
@@ -798,8 +666,7 @@ export function HomeScreen() {
       {books.length > 0 && (
         <section className="space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-ink tracking-tight flex items-center gap-2">
-              <Trophy className="h-4 w-4 text-brand" aria-hidden="true" />
+            <h2 className="text-sm font-bold text-ink tracking-tight">
               学習中の教材
             </h2>
             <button

@@ -46,6 +46,7 @@ export interface SyncRuntimeConfig extends SyncConfigStored {
 export interface RemoteManifest {
   schemaVersion: '3.0.0';
   updatedAt: number;
+  progressResetAt?: number | null;
   books: Record<
     string,
     {
@@ -75,6 +76,7 @@ export interface RemoteDeviceProgress {
   schemaVersion: '3.0.0';
   deviceId: string;
   updatedAt: number;
+  progressResetAt?: number | null;
   reviewCards: ReviewCard[];
   studyLogs: StudyLog[];
   dailyStats: DailyStat[];
@@ -531,27 +533,102 @@ export function mergeDailyStats(
   return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date));
 }
 
+function normalizeResetTimestamp(value: number | null | undefined): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+export function resolveEffectiveProgressResetAt(
+  ...timestamps: ReadonlyArray<number | null | undefined>
+): number | null {
+  let maxTs = 0;
+  for (const ts of timestamps) {
+    const n = normalizeResetTimestamp(ts);
+    if (n > maxTs) maxTs = n;
+  }
+  return maxTs > 0 ? maxTs : null;
+}
+
+function isCardAfterReset(card: ReviewCard, resetAt: number): boolean {
+  const ts = card.lastReviewedAt ?? card.due;
+  return typeof ts === 'number' && Number.isFinite(ts) && ts > resetAt;
+}
+
+function isBookScoreValidAfterReset(
+  score: BookScoreRecord,
+  sourceResetAt: number,
+  effectiveResetAt: number,
+): boolean {
+  // Any progress source that has not observed `effectiveResetAt` yet may carry
+  // pre-reset cumulative scores/solved IDs, so discard its bookScores completely.
+  if (sourceResetAt < effectiveResetAt) {
+    return false;
+  }
+  if (score.updatedAt > effectiveResetAt) {
+    return true;
+  }
+  // Keep clean initial Unranked scores stamped at reset time
+  return (
+    score.updatedAt === effectiveResetAt &&
+    score.score === 0 &&
+    score.answeredCount === 0 &&
+    score.tier === 'Unranked'
+  );
+}
+
 export function mergeDeviceProgress(
   localProgress: RemoteDeviceProgress,
   remoteProgress: RemoteDeviceProgress | null,
 ): RemoteDeviceProgress {
   if (!remoteProgress) return localProgress;
-  const studyLogs = mergeStudyLogs([localProgress.studyLogs, remoteProgress.studyLogs]);
-  const reviewCards = mergeReviewCards([localProgress.reviewCards, remoteProgress.reviewCards]);
-  const completedLectures = mergeCompletedLectures([
-    localProgress.completedLectures,
-    remoteProgress.completedLectures,
-  ]);
-  const bookScores = mergeBookScores([localProgress.bookScores, remoteProgress.bookScores]);
-  const dailyStats = mergeDailyStats(
-    [localProgress.dailyStats, remoteProgress.dailyStats],
-    studyLogs,
-    completedLectures,
+  const localReset = normalizeResetTimestamp(localProgress.progressResetAt);
+  const remoteReset = normalizeResetTimestamp(remoteProgress.progressResetAt);
+  const effectiveReset = resolveEffectiveProgressResetAt(localReset, remoteReset);
+
+  const rawLogs = [localProgress.studyLogs, remoteProgress.studyLogs];
+  const rawCards = [localProgress.reviewCards, remoteProgress.reviewCards];
+  const rawLectures = [localProgress.completedLectures, remoteProgress.completedLectures];
+
+  const studyLogs = mergeStudyLogs(
+    effectiveReset
+      ? rawLogs.map((list) => list.filter((l) => l.answeredAt > effectiveReset))
+      : rawLogs,
   );
+  const reviewCards = mergeReviewCards(
+    effectiveReset
+      ? rawCards.map((list) => list.filter((c) => isCardAfterReset(c, effectiveReset)))
+      : rawCards,
+  );
+  const completedLectures = mergeCompletedLectures(
+    effectiveReset
+      ? rawLectures.map((list) => list.filter((l) => l.completedAt > effectiveReset))
+      : rawLectures,
+  );
+  const bookScores = mergeBookScores(
+    effectiveReset
+      ? [
+          localProgress.bookScores.filter((s) =>
+            isBookScoreValidAfterReset(s, localReset, effectiveReset),
+          ),
+          remoteProgress.bookScores.filter((s) =>
+            isBookScoreValidAfterReset(s, remoteReset, effectiveReset),
+          ),
+        ]
+      : [localProgress.bookScores, remoteProgress.bookScores],
+  );
+  const statsSources: DailyStat[][] = [];
+  if (!effectiveReset || localReset >= effectiveReset) {
+    statsSources.push(localProgress.dailyStats);
+  }
+  if (!effectiveReset || remoteReset >= effectiveReset) {
+    statsSources.push(remoteProgress.dailyStats);
+  }
+  const dailyStats = mergeDailyStats(statsSources, studyLogs, completedLectures);
+
   return {
     schemaVersion: '3.0.0',
     deviceId: localProgress.deviceId,
     updatedAt: Math.max(localProgress.updatedAt, remoteProgress.updatedAt),
+    progressResetAt: effectiveReset,
     reviewCards,
     studyLogs,
     dailyStats,
@@ -586,6 +663,10 @@ export function mergeManifests(
   return {
     schemaVersion: '3.0.0',
     updatedAt: Math.max(localManifest.updatedAt, remoteManifest.updatedAt),
+    progressResetAt: resolveEffectiveProgressResetAt(
+      localManifest.progressResetAt,
+      remoteManifest.progressResetAt,
+    ),
     books,
     devices,
   };
@@ -599,6 +680,7 @@ export interface MergedSyncData {
   dailyStats: DailyStat[];
   completedLectures: CompletedLectureRecord[];
   bookScores: BookScoreRecord[];
+  progressResetAt?: number | null;
 }
 
 export function mergeLocalWithRemoteSnapshot(
@@ -611,27 +693,69 @@ export function mergeLocalWithRemoteSnapshot(
   const books = mergeBooks([local.books, remoteBooks]);
   const units = mergeUnits([local.units, remoteUnits], books);
 
+  const localResetAt = normalizeResetTimestamp(local.progressResetAt);
+  const effectiveResetAt = resolveEffectiveProgressResetAt(
+    localResetAt,
+    remote.manifest?.progressResetAt,
+    ...remote.deviceProgressList.map((p) => p.progressResetAt),
+  );
+
+  const filterLogs = (logs: ReadonlyArray<StudyLog>): ReadonlyArray<StudyLog> =>
+    effectiveResetAt ? logs.filter((l) => l.answeredAt > effectiveResetAt) : logs;
+  const filterCards = (cards: ReadonlyArray<ReviewCard>): ReadonlyArray<ReviewCard> =>
+    effectiveResetAt ? cards.filter((c) => isCardAfterReset(c, effectiveResetAt)) : cards;
+  const filterLectures = (
+    lecs: ReadonlyArray<CompletedLectureRecord>,
+  ): ReadonlyArray<CompletedLectureRecord> =>
+    effectiveResetAt ? lecs.filter((l) => l.completedAt > effectiveResetAt) : lecs;
+
   const studyLogs = mergeStudyLogs([
-    local.studyLogs,
-    ...remote.deviceProgressList.map((p) => p.studyLogs ?? []),
+    filterLogs(local.studyLogs),
+    ...remote.deviceProgressList.map((p) => filterLogs(p.studyLogs ?? [])),
   ]);
   const reviewCards = mergeReviewCards([
-    local.reviewCards,
-    ...remote.deviceProgressList.map((p) => p.reviewCards ?? []),
+    filterCards(local.reviewCards),
+    ...remote.deviceProgressList.map((p) => filterCards(p.reviewCards ?? [])),
   ]);
   const completedLectures = mergeCompletedLectures([
-    local.completedLectures,
-    ...remote.deviceProgressList.map((p) => p.completedLectures ?? []),
+    filterLectures(local.completedLectures),
+    ...remote.deviceProgressList.map((p) => filterLectures(p.completedLectures ?? [])),
   ]);
-  const bookScores = mergeBookScores([
-    local.bookScores,
-    ...remote.deviceProgressList.map((p) => p.bookScores ?? []),
-  ]);
-  const dailyStats = mergeDailyStats(
-    [local.dailyStats, ...remote.deviceProgressList.map((p) => p.dailyStats ?? [])],
-    studyLogs,
-    completedLectures,
-  );
+
+  const scoreLists: ReadonlyArray<BookScoreRecord>[] = [];
+  const statsLists: ReadonlyArray<DailyStat>[] = [];
+
+  if (!effectiveResetAt) {
+    scoreLists.push(local.bookScores);
+    statsLists.push(local.dailyStats);
+    for (const p of remote.deviceProgressList) {
+      scoreLists.push(p.bookScores ?? []);
+      statsLists.push(p.dailyStats ?? []);
+    }
+  } else {
+    scoreLists.push(
+      local.bookScores.filter((s) =>
+        isBookScoreValidAfterReset(s, localResetAt, effectiveResetAt),
+      ),
+    );
+    if (localResetAt >= effectiveResetAt) {
+      statsLists.push(local.dailyStats);
+    }
+    for (const p of remote.deviceProgressList) {
+      const remoteResetAt = normalizeResetTimestamp(p.progressResetAt);
+      scoreLists.push(
+        (p.bookScores ?? []).filter((s) =>
+          isBookScoreValidAfterReset(s, remoteResetAt, effectiveResetAt),
+        ),
+      );
+      if (remoteResetAt >= effectiveResetAt) {
+        statsLists.push(p.dailyStats ?? []);
+      }
+    }
+  }
+
+  const bookScores = mergeBookScores(scoreLists);
+  const dailyStats = mergeDailyStats(statsLists, studyLogs, completedLectures);
 
   return {
     books,
@@ -641,6 +765,7 @@ export function mergeLocalWithRemoteSnapshot(
     dailyStats,
     completedLectures,
     bookScores,
+    progressResetAt: effectiveResetAt,
   };
 }
 
@@ -750,6 +875,15 @@ export async function syncNow(
 
   try {
     const localSnapshot = await exportAllDataset(dbInstance);
+    const metaResetAt = await getSyncMetaValue<number>('progressResetAt', dbInstance);
+    const localProgressResetAt = resolveEffectiveProgressResetAt(
+      localSnapshot.settings.progressResetAt,
+      metaResetAt,
+    );
+    const localSyncData: MergedSyncData = {
+      ...localSnapshot,
+      progressResetAt: localProgressResetAt,
+    };
 
     const conflictHooks: SyncConflictHooks = {
       remergeBook: (localBundle, latestRemote) => mergeBookBundles(localBundle, latestRemote),
@@ -774,19 +908,36 @@ export async function syncNow(
       // 1. Pull remote split files
       const remote = await provider.pullAll(nowMs);
 
-      // 2. Merge local + all remote devices & books
-      const merged = mergeLocalWithRemoteSnapshot(localSnapshot, remote);
+      // 2. Merge local + all remote devices & books (respecting progressResetAt)
+      const merged = mergeLocalWithRemoteSnapshot(localSyncData, remote);
+      const adoptedRemoteReset =
+        normalizeResetTimestamp(merged.progressResetAt) >
+        normalizeResetTimestamp(localProgressResetAt);
+      const nextSettings = {
+        ...localSnapshot.settings,
+        ...(adoptedRemoteReset ? { streakFreezes: 0 } : {}),
+        progressResetAt: merged.progressResetAt ?? null,
+      };
 
       // 3. Persist merged state atomically to Dexie (local settings preserved)
       await replaceAllDataset(
         {
           schemaVersion: '3.0.0',
-          ...merged,
-          settings: localSnapshot.settings,
+          books: merged.books,
+          units: merged.units,
+          reviewCards: merged.reviewCards,
+          studyLogs: merged.studyLogs,
+          dailyStats: merged.dailyStats,
+          completedLectures: merged.completedLectures,
+          bookScores: merged.bookScores,
+          settings: nextSettings,
         },
         dbInstance,
         nowMs,
       );
+      if (merged.progressResetAt) {
+        await setSyncMetaValue('progressResetAt', merged.progressResetAt, dbInstance, nowMs);
+      }
 
       // 4. Build split payloads (scrubbed of any secrets)
       const allBundles = buildBookBundles(merged.books, merged.units);
@@ -796,6 +947,7 @@ export async function syncNow(
         schemaVersion: '3.0.0',
         deviceId,
         updatedAt: nowMs,
+        progressResetAt: merged.progressResetAt ?? null,
         reviewCards: merged.reviewCards,
         studyLogs: merged.studyLogs,
         dailyStats: merged.dailyStats,
@@ -807,6 +959,7 @@ export async function syncNow(
         {
           schemaVersion: '3.0.0',
           updatedAt: nowMs,
+          progressResetAt: merged.progressResetAt ?? null,
           books: Object.fromEntries(
             merged.books.map((b) => [
               b.bookId,
@@ -865,17 +1018,34 @@ export async function syncNow(
     });
 
     const remote = await gistProvider.pullAll(nowMs);
-    const merged = mergeLocalWithRemoteSnapshot(localSnapshot, remote);
+    const merged = mergeLocalWithRemoteSnapshot(localSyncData, remote);
+    const adoptedRemoteReset =
+      normalizeResetTimestamp(merged.progressResetAt) >
+      normalizeResetTimestamp(localProgressResetAt);
+    const nextSettings = {
+      ...localSnapshot.settings,
+      ...(adoptedRemoteReset ? { streakFreezes: 0 } : {}),
+      progressResetAt: merged.progressResetAt ?? null,
+    };
 
     await replaceAllDataset(
       {
         schemaVersion: '3.0.0',
-        ...merged,
-        settings: localSnapshot.settings,
+        books: merged.books,
+        units: merged.units,
+        reviewCards: merged.reviewCards,
+        studyLogs: merged.studyLogs,
+        dailyStats: merged.dailyStats,
+        completedLectures: merged.completedLectures,
+        bookScores: merged.bookScores,
+        settings: nextSettings,
       },
       dbInstance,
       nowMs,
     );
+    if (merged.progressResetAt) {
+      await setSyncMetaValue('progressResetAt', merged.progressResetAt, dbInstance, nowMs);
+    }
 
     const allBundles = buildBookBundles(merged.books, merged.units);
     const booksToPush = selectChangedBookBundles(allBundles, remote.bookBundles);
@@ -884,6 +1054,7 @@ export async function syncNow(
       schemaVersion: '3.0.0',
       deviceId,
       updatedAt: nowMs,
+      progressResetAt: merged.progressResetAt ?? null,
       reviewCards: merged.reviewCards,
       studyLogs: merged.studyLogs,
       dailyStats: merged.dailyStats,
@@ -895,6 +1066,7 @@ export async function syncNow(
       {
         schemaVersion: '3.0.0',
         updatedAt: nowMs,
+        progressResetAt: merged.progressResetAt ?? null,
         books: Object.fromEntries(
           merged.books.map((b) => [
             b.bookId,

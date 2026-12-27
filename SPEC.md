@@ -283,3 +283,8 @@ StudyShelfStudio/
 - **Phase 12（★品質ゲート3：層3・層4 Playwright 3解像度レイアウト監査＆12画面視覚ルーブリック監査）**: `tests/e2e/visual_qa.spec.ts` 実行 → Antigravity が全スクショを目視採点（5項目×5点・全項目4点以上・合計21/25点以上・最大3サイクル上限）＆デザイン徹底磨き上げ。
 - **Phase 13（★品質ゲート4：層5 E2E通し＆オフラインPWA＆耐障害実証）**: `tests/e2e/full_journey.spec.ts` 全合格（v2.0.0移行→講義→全7形式演習→リロード永続化→オフライン動作→エクスポート＆消去＆完全復元）。
 - **Phase 14**: GitHub Pages 自動デプロイ設定（`.github/workflows/deploy.yml`）・軽量 `capacitor.config.ts`・`DEPLOY_AND_USAGE_GUIDE.md` 完成・プロダクションビルド最終検証＆最終 `git commit`。
+- **Phase 15（v3.0）**: Antigravity 単一教材制作パイプライン統合（3段階独立ブラインド査読 `quality_audit`）・専用 `GuideScreen`（5章＋定型プロンプト）・設定画面3カテゴリタブ化・自然な日本語化。
+- **Phase 16（v3.1）**: 全面UI/UX品質監査改修（`p.p.` 根絶・動的実力判定コース・ゴースト復習カード根絶・問題数「おまかせ」自動最適化・PWAバージョン表示＆安全キャッシュ更新・4解像度×3規模Visual QA 125画面全0違反）。
+- **Phase 17（v3.2 静かで整然としたUI引き算 ＆ 学習記録のみリセット）**:
+  - **学習記録のみリセット（教材・同期設定完全保持）**: `repository.ts` の `resetLearningProgress()` と `progressResetAt` マーカーを `AppSettings`・`RemoteManifest`・`RemoteDeviceProgress` へ導入。設定「同期・データ」の2段階確認ダイアログから安全実行でき、リセット前自動スナップショット（`pre_reset`）を退避しつつ、以降のクラウド同期（GitHub Repo / Gist 複数端末）でもリセット前の解答履歴・復習カード・講義完了・同日日別集計・スコアが復活しない設計を確立。
+  - **UI引き算・表記統一・途切れゼロ・両端揃え**: ホーム「今日のミッション」を「今日の問題数（進捗）」と「継続日数」へ大幅シンプル化、略称（`shortTitle`）UI表示・編集欄の全面廃止と教材タイトル一本化、`書籍`→`教材`（単位`件`）完全統一、ランクのカタカナ補足削除、ヘッダー `?` ボタン廃止による全画面ヘッダー整合＆ガイド入口の「分析・設定」集約、演習ヘッダー重複接頭辞除去（`formatCleanQuizSubtitle`）、ロードマップボタン `360px` 無切断化（`講義 (N枚)` / `演習 (N問)`）、復習並び順短縮（`易しい順` / `期限順`）、2行以上本文の両端揃え（`.prose-justify`＋ブロック `.math-content`）を全画面適用。

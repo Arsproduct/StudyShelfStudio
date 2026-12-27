@@ -28,6 +28,7 @@ import {
   formatLocalDateKey,
 } from '../domain/gamification';
 import {
+  createLocalSnapshot,
   db,
   generateUuid,
   readSnapshotPayload,
@@ -247,7 +248,7 @@ export async function updateBookMetadata(
   return dbInstance.transaction('rw', [dbInstance.books, dbInstance.units], async () => {
     const existing = await dbInstance.books.get(bookId);
     if (!existing || existing.deletedAt !== null) {
-      throw new Error(`書籍が見つかりません: ${bookId}`);
+      throw new Error(`教材が見つかりません: ${bookId}`);
     }
 
     const nextTitle = patch.title?.trim() || existing.title;
@@ -684,6 +685,113 @@ export async function exportAllDataset(
   dbInstance: StudyShelfDB = db,
 ): Promise<SnapshotPayload> {
   return readSnapshotPayload(dbInstance, DEFAULT_APP_SETTINGS);
+}
+
+export interface ResetLearningProgressOptions {
+  nowMs?: number;
+  createPreResetSnapshot?: boolean;
+}
+
+export interface ResetLearningProgressResult {
+  resetAt: number;
+  preservedBookCount: number;
+  preservedUnitCount: number;
+}
+
+/**
+ * Resets ONLY learning progress (reviewCards, studyLogs, dailyStats, completedLectures,
+ * bookScores, streakFreezes) while strictly preserving books, units, cloud sync config,
+ * device identity, PAT token, and all user preferences.
+ * Records `progressResetAt` so subsequent cloud syncs NEVER resurrect pre-reset progress.
+ */
+export async function resetLearningProgress(
+  options: ResetLearningProgressOptions = {},
+  dbInstance: StudyShelfDB = db,
+): Promise<ResetLearningProgressResult> {
+  const nowMs = options.nowMs ?? Date.now();
+  const shouldSnapshot = options.createPreResetSnapshot !== false;
+
+  if (shouldSnapshot) {
+    const [cardsCount, logsCount, statsCount, lecturesCount] = await Promise.all([
+      dbInstance.reviewCards.count(),
+      dbInstance.studyLogs.count(),
+      dbInstance.dailyStats.count(),
+      dbInstance.completedLectures.count(),
+    ]);
+    if (cardsCount + logsCount + statsCount + lecturesCount > 0) {
+      await createLocalSnapshot('pre_reset', dbInstance, nowMs);
+    }
+  }
+
+  let preservedBookCount = 0;
+  let preservedUnitCount = 0;
+
+  await dbInstance.transaction(
+    'rw',
+    [
+      dbInstance.books,
+      dbInstance.units,
+      dbInstance.reviewCards,
+      dbInstance.studyLogs,
+      dbInstance.dailyStats,
+      dbInstance.completedLectures,
+      dbInstance.bookScores,
+      dbInstance.settings,
+      dbInstance.syncMeta,
+    ],
+    async () => {
+      const [allBooks, allUnits, settingsRec] = await Promise.all([
+        dbInstance.books.toArray(),
+        dbInstance.units.toArray(),
+        dbInstance.settings.get('app'),
+      ]);
+
+      const activeBooks = allBooks.filter((b) => b.deletedAt == null);
+      const activeUnits = allUnits.filter((u) => u.deletedAt == null);
+      preservedBookCount = activeBooks.length;
+      preservedUnitCount = activeUnits.length;
+
+      await Promise.all([
+        dbInstance.reviewCards.clear(),
+        dbInstance.studyLogs.clear(),
+        dbInstance.dailyStats.clear(),
+        dbInstance.completedLectures.clear(),
+        dbInstance.bookScores.clear(),
+      ]);
+
+      if (activeBooks.length > 0) {
+        await dbInstance.bookScores.bulkPut(
+          activeBooks.map((b) => createInitialBookScore(b.bookId, nowMs)),
+        );
+      }
+
+      const prevSettings: AppSettings = settingsRec?.value
+        ? { ...DEFAULT_APP_SETTINGS, ...settingsRec.value }
+        : { ...DEFAULT_APP_SETTINGS };
+
+      await dbInstance.settings.put({
+        key: 'app',
+        value: {
+          ...prevSettings,
+          streakFreezes: 0,
+          progressResetAt: nowMs,
+        },
+        updatedAt: nowMs,
+      });
+
+      await dbInstance.syncMeta.put({
+        key: 'progressResetAt',
+        value: nowMs,
+        updatedAt: nowMs,
+      });
+    },
+  );
+
+  return {
+    resetAt: nowMs,
+    preservedBookCount,
+    preservedUnitCount,
+  };
 }
 
 export async function clearAllUserData(

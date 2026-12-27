@@ -707,3 +707,30 @@ export function formatQuizHeaderTitle(
 
   return `${short} · ${title}`;
 }
+
+/**
+ * Formats a concise QuizScreen subtitle by stripping prefixes already shown in the
+ * upper mode eyebrow (e.g. "弱点集中: ", "実力判定テスト") so unit/theme titles fit cleanly.
+ */
+export function formatCleanQuizSubtitle(
+  modeLabel: string,
+  rawTitle: string | null | undefined,
+  fallbackTitle?: string | null,
+): string {
+  let cleaned = (rawTitle ?? '').trim();
+  const mode = modeLabel.trim();
+
+  // Strip redundant mode prefixes like "弱点集中: ", "弱点集中：", "弱点集中演習: "
+  cleaned = cleaned
+    .replace(/^弱点集中(?:演習)?\s*[:：·・]\s*/u, '')
+    .replace(/^実力判定(?:テスト)?\s*[:：·・]\s*/u, '')
+    .replace(/^単元演習\s*[:：·・]\s*/u, '')
+    .trim();
+
+  if (!cleaned || cleaned === mode || cleaned === '弱点集中') {
+    const fb = (fallbackTitle ?? '').trim();
+    if (fb) return fb;
+  }
+
+  return cleaned || (fallbackTitle ?? '').trim() || mode;
+}

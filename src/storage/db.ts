@@ -33,7 +33,8 @@ export type SnapshotReason =
   | 'daily_auto'
   | 'manual'
   | 'pre_import'
-  | 'pre_restore';
+  | 'pre_restore'
+  | 'pre_reset';
 
 export interface LocalSnapshotRecord {
   id: string;
@@ -288,6 +289,7 @@ export async function readSnapshotPayload(
     ttsAutoAdvance: true,
     streakFreezes: 0,
     lastExportedAt: null,
+    progressResetAt: null,
   };
 
   return {

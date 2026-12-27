@@ -56,6 +56,10 @@ export function normalizePageRefValue(raw: string | number | null | undefined): 
     s = s.replace(LEADING_BARE_P_BEFORE_DIGIT_RE, '').trim();
   }
 
+  // Strip redundant prefixes after range hyphens or commas (e.g. "12-p.20", "1, p.5")
+  s = s.replace(/([-,])\s*(?:p\.?\s*p\.?|pp\.?|p\.)\s*(?=\d|[ivxlcdm])/gi, '$1');
+  s = s.replace(/([-,])\s*pp?\s*(?=\d)/gi, '$1');
+
   // Collapse spacing around hyphens/commas and repeated whitespace
   s = s
     .replace(/\s*-\s*/g, '-')

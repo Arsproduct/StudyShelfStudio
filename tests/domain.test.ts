@@ -1096,6 +1096,8 @@ describe('Step A: pageRef, buildAssessmentCourses, formatQuizHeaderTitle, ghost 
       { raw: 'P.12', normalized: '12', formatted: 'p.12', needsFix: true },
       { raw: 'p.p.12-20', normalized: '12-20', formatted: 'p.12-20', needsFix: true },
       { raw: 'p. p. 12-20', normalized: '12-20', formatted: 'p.12-20', needsFix: true },
+      { raw: 'p.12-p.20', normalized: '12-20', formatted: 'p.12-20', needsFix: true },
+      { raw: 'P.1〜P.6', normalized: '1-6', formatted: 'p.1-6', needsFix: true },
       { raw: '１２〜２０ページ', normalized: '12-20', formatted: 'p.12-20', needsFix: true },
       { raw: '12頁', normalized: '12', formatted: 'p.12', needsFix: true },
       { raw: '12-20', normalized: '12-20', formatted: 'p.12-20', needsFix: false },

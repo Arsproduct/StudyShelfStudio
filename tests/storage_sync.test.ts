@@ -10,7 +10,14 @@ import {
   type UnitV3,
 } from '../src/domain/schema';
 import { lintUnit } from '../src/domain/questionLinter';
-import { FSRS_RATING, FSRS_STATE, MS_PER_DAY } from '../src/domain/fsrs';
+import {
+  FSRS_RATING,
+  FSRS_STATE,
+  MS_PER_DAY,
+  buildReviewQueue,
+  collectActiveQuestionIds,
+  filterActiveReviewCards,
+} from '../src/domain/fsrs';
 import {
   MAX_LOCAL_SNAPSHOTS,
   StudyShelfDB,
@@ -1220,6 +1227,70 @@ describe('syncEngine.ts & GitHub Repo / Gist Providers', () => {
     // Type-level smoke check for RemoteBookBundle / RemoteDeviceProgress exports
     const _unusedCheck: { b?: RemoteBookBundle; p?: RemoteDeviceProgress } = {};
     expect(_unusedCheck).toEqual({});
+  });
+
+  it('drops ghost review cards after softDeleteBook in Dexie and records lecture durationMs in dailyStats', async () => {
+    const testDb = createTestDb('ghost_review_and_lecture_time');
+    const t0 = Date.UTC(2026, 11, 27, 16, 0, 0);
+
+    await seedSampleBookIfEmpty(testDb, t0);
+
+    // Record lecture completion with sub-minute duration (25 seconds)
+    const lecRes = await markLectureCompleted(
+      'sample-ch01-u01',
+      SAMPLE_BOOK_ID,
+      3,
+      t0 + 1000,
+      testDb,
+      '2026-12-27',
+      25_000,
+    );
+    expect(lecRes.alreadyCompleted).toBe(false);
+    const statAfterLec = await testDb.dailyStats.get('2026-12-27');
+    expect(statAfterLec?.studyTimeMs).toBe(25_000);
+
+    // Create a due review card (Again -> due in 10 minutes)
+    await recordQuestionAttempt(
+      {
+        questionId: 'sample-u01-q01',
+        bookId: SAMPLE_BOOK_ID,
+        unitId: 'sample-ch01-u01',
+        conceptTag: '活性化エネルギーと触媒',
+        difficulty: 25,
+        isCorrect: false,
+        rating: FSRS_RATING.Again,
+        mode: 'unit',
+        durationMs: 3_000,
+        nowMs: t0 + 2_000,
+        localDateKey: '2026-12-27',
+      },
+      testDb,
+    );
+
+    const tLater = t0 + 30 * 60_000;
+    const beforeBooks = await testDb.books.toArray();
+    const beforeUnits = await testDb.units.toArray();
+    const beforeCards = await testDb.reviewCards.toArray();
+    const beforeActiveIds = collectActiveQuestionIds(beforeBooks, beforeUnits);
+    const beforeQueue = buildReviewQueue(
+      filterActiveReviewCards(beforeCards, beforeActiveIds),
+      tLater,
+      { limit: 10 },
+    );
+    expect(beforeQueue).toHaveLength(1);
+
+    // Soft-delete the book -> raw reviewCards still exist for sync history,
+    // but filterActiveReviewCards MUST yield 0 queued cards!
+    await softDeleteBook(SAMPLE_BOOK_ID, tLater, testDb);
+    const afterBooks = await testDb.books.toArray();
+    const afterUnits = await testDb.units.toArray();
+    const afterCards = await testDb.reviewCards.toArray();
+    expect(afterCards).toHaveLength(1);
+
+    const afterActiveIds = collectActiveQuestionIds(afterBooks, afterUnits);
+    const activeAfterDelete = filterActiveReviewCards(afterCards, afterActiveIds);
+    expect(activeAfterDelete).toHaveLength(0);
+    expect(buildReviewQueue(activeAfterDelete, tLater, { limit: 10 })).toHaveLength(0);
   });
 });
 

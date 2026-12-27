@@ -101,7 +101,7 @@ export async function listActiveBooks(
 ): Promise<BookRecord[]> {
   const all = await dbInstance.books.toArray();
   return all
-    .filter((b) => b.deletedAt === null)
+    .filter((b) => b.deletedAt == null)
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
@@ -111,7 +111,7 @@ export async function listActiveUnitsByBook(
 ): Promise<UnitRecord[]> {
   const units = await dbInstance.units.where('bookId').equals(bookId).toArray();
   return units
-    .filter((u) => u.deletedAt === null)
+    .filter((u) => u.deletedAt == null)
     .sort((a, b) => {
       const partDiff = (a.data.part?.order ?? 0) - (b.data.part?.order ?? 0);
       if (partDiff !== 0) return partDiff;
@@ -126,7 +126,7 @@ export async function getUnitById(
   dbInstance: StudyShelfDB = db,
 ): Promise<UnitRecord | undefined> {
   const rec = await dbInstance.units.get(unitId);
-  if (!rec || rec.deletedAt !== null) return undefined;
+  if (!rec || rec.deletedAt != null) return undefined;
   return rec;
 }
 
@@ -597,8 +597,10 @@ export async function markLectureCompleted(
   nowMs: number = Date.now(),
   dbInstance: StudyShelfDB = db,
   localDateKey?: string,
+  durationMs: number = 0,
 ): Promise<{ record: CompletedLectureRecord; xpEarned: number; alreadyCompleted: boolean }> {
   const dateKey = localDateKey ?? formatLocalDateKey(new Date(nowMs));
+  const safeDurationMs = Number.isFinite(durationMs) ? Math.max(0, Math.round(durationMs)) : 0;
 
   return dbInstance.transaction(
     'rw',
@@ -606,6 +608,18 @@ export async function markLectureCompleted(
     async () => {
       const existing = await dbInstance.completedLectures.get(unitId);
       if (existing) {
+        if (safeDurationMs > 0) {
+          const prevStat = await dbInstance.dailyStats.get(dateKey);
+          await dbInstance.dailyStats.put({
+            date: dateKey,
+            questionsAnswered: prevStat?.questionsAnswered ?? 0,
+            correctCount: prevStat?.correctCount ?? 0,
+            lecturesCompleted: prevStat?.lecturesCompleted ?? 0,
+            xpEarned: prevStat?.xpEarned ?? 0,
+            studyTimeMs: (prevStat?.studyTimeMs ?? 0) + safeDurationMs,
+            freezeUsed: prevStat?.freezeUsed,
+          });
+        }
         return { record: existing, xpEarned: 0, alreadyCompleted: true };
       }
 
@@ -624,7 +638,7 @@ export async function markLectureCompleted(
         correctCount: prevStat?.correctCount ?? 0,
         lecturesCompleted: (prevStat?.lecturesCompleted ?? 0) + 1,
         xpEarned: (prevStat?.xpEarned ?? 0) + xpEarned,
-        studyTimeMs: prevStat?.studyTimeMs ?? 0,
+        studyTimeMs: (prevStat?.studyTimeMs ?? 0) + safeDurationMs,
         freezeUsed: prevStat?.freezeUsed,
       });
 

@@ -206,6 +206,39 @@ export function buildSchemaV3JsonObject(): Record<string, unknown> {
         type: 'array',
         items: { $ref: '#/$defs/QuestionV3' },
       },
+      quality_audit: {
+        anyOf: [
+          { type: 'null' },
+          {
+            type: 'object',
+            required: ['audited_at', 'checks', 'summary'],
+            properties: {
+              protocol_version: { type: 'string', minLength: 1 },
+              audited_at: { type: 'string', minLength: 1 },
+              auditor_mode: { type: 'string', enum: ['independent_blind', 'self_review'] },
+              checks: {
+                type: 'object',
+                required: [
+                  'blind_solve_passed',
+                  'source_fact_verified',
+                  'premise_attack_passed',
+                  'cognitive_level_passed',
+                  'difficulty_calibrated',
+                ],
+                properties: {
+                  blind_solve_passed: { type: 'boolean' },
+                  source_fact_verified: { type: 'boolean' },
+                  premise_attack_passed: { type: 'boolean' },
+                  cognitive_level_passed: { type: 'boolean' },
+                  difficulty_calibrated: { type: 'boolean' },
+                },
+              },
+              blind_solve_accuracy: { type: 'number', minimum: 0, maximum: 100 },
+              summary: { type: 'string', minLength: 1 },
+            },
+          },
+        ],
+      },
     },
     $defs: {
       StimulusV3: {
